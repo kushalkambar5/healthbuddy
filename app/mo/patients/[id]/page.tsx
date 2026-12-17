@@ -33,54 +33,71 @@ interface PatientChartData {
   annualSurveillance: { kidneyDue: boolean; eyesDue: boolean; heartDue: boolean; footDue: boolean };
 }
 
+const BACK_TARGETS: Record<string, { href: string; label: string }> = {
+  escalations: { href: '/mo/escalations', label: 'Back to Escalations' },
+  defaulters: { href: '/mo/defaulters', label: 'Back to Defaulters' },
+};
+
+const DEFAULT_BACK = { href: '/mo', label: 'Back to Queue 2' };
+
 function MoPatientChart() {
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
   const patientId = params.id;
   const referralId = searchParams.get('referralId');
-  const from = searchParams.get('from');
-  const backHref = from === 'escalations' ? '/mo/escalations' : from === 'defaulters' ? '/mo/defaulters' : '/mo';
-  const backLabel = from === 'escalations' ? 'Back to Escalations' : from === 'defaulters' ? 'Back to Defaulters' : 'Back to Queue 2';
+  const back = BACK_TARGETS[searchParams.get('from') ?? ''] ?? DEFAULT_BACK;
 
   const [data, setData] = useState<PatientChartData | null>(null);
-  const [diagHtn, setDiagHtn] = useState(true);
-  const [diagDm, setDiagDm] = useState(false);
-  const [targetBp, setTargetBp] = useState<'140/90' | '130/80'>('140/90');
+  const [loadErr, setLoadErr] = useState('');
+  const [form, setForm] = useState({
+    diagHtn: true,
+    diagDm: false,
+    targetBp: '140/90' as '140/90' | '130/80',
+    refillDays: 30 as 15 | 30 | 60 | 90,
+    notes: '',
+  });
   const [meds, setMeds] = useState<MedicationItem[]>([{ drug: 'Amlodipine', dose: '5 mg', freq: 'OD (Morning)' }]);
-  const [refillDays, setRefillDays] = useState<15 | 30 | 60 | 90>(30);
-  const [notes, setNotes] = useState('');
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
-    fetch(`/api/patients/${patientId}`)
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch(`/api/patients/${patientId}`, { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load chart');
+        return r.json();
+      })
       .then((d: PatientChartData) => {
-        if (!active) return;
         setData(d);
         if (d.activeTreatmentPlan) {
-          setDiagHtn(d.activeTreatmentPlan.diagnosisHtn);
-          setDiagDm(d.activeTreatmentPlan.diagnosisDm);
-          setTargetBp(d.activeTreatmentPlan.bpTargetSbp === 130 ? '130/80' : '140/90');
-          if (d.activeTreatmentPlan.medications?.length > 0) setMeds(d.activeTreatmentPlan.medications);
-          setRefillDays(d.activeTreatmentPlan.refillDays as 15 | 30 | 60 | 90);
+          const plan = d.activeTreatmentPlan;
+          setForm((prev) => ({
+            ...prev,
+            diagHtn: plan.diagnosisHtn,
+            diagDm: plan.diagnosisDm,
+            targetBp: plan.bpTargetSbp === 130 ? '130/80' : '140/90',
+            refillDays: plan.refillDays as 15 | 30 | 60 | 90,
+          }));
+          if (plan.medications?.length > 0) setMeds(plan.medications);
         }
       })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
+      .catch((error) => {
+        if (error?.name !== 'AbortError') setLoadErr('Could not load patient chart');
+      });
+    return () => controller.abort();
   }, [patientId]);
 
   function applyPreset(id: string) {
     const p = IHCI_NPNCD_PROTOCOLS.find((x) => x.id === id);
     if (!p) return;
-    setDiagHtn(p.diagnosisHtn);
-    setDiagDm(p.diagnosisDm);
-    setTargetBp(p.bpTargetSbp === 130 ? '130/80' : '140/90');
+    setForm((prev) => ({
+      ...prev,
+      diagHtn: p.diagnosisHtn,
+      diagDm: p.diagnosisDm,
+      targetBp: p.bpTargetSbp === 130 ? '130/80' : '140/90',
+    }));
     setMeds(p.medications.map((m) => ({ ...m })));
   }
 
@@ -94,7 +111,7 @@ function MoPatientChart() {
     submittingRef.current = true;
     setErr('');
     setSaving(true);
-    const [sbp, dbp] = targetBp === '130/80' ? [130, 80] : [140, 90];
+    const [sbp, dbp] = form.targetBp === '130/80' ? [130, 80] : [140, 90];
     try {
       const res = await fetch('/api/treatment-plans', {
         method: 'POST',
@@ -102,13 +119,13 @@ function MoPatientChart() {
         body: JSON.stringify({
           patientId,
           referralId: referralId || null,
-          diagnosisHtn: diagHtn,
-          diagnosisDm: diagDm,
+          diagnosisHtn: form.diagHtn,
+          diagnosisDm: form.diagDm,
           bpTargetSbp: sbp,
           bpTargetDbp: dbp,
           medications: meds.filter((m) => m.drug.trim()),
-          refillDays,
-          notes: notes.trim() || null,
+          refillDays: form.refillDays,
+          notes: form.notes.trim() || null,
         }),
       });
       const out = await res.json();
@@ -118,7 +135,7 @@ function MoPatientChart() {
         setErr(out.error || 'Failed to save treatment plan');
         return;
       }
-      router.replace(backHref);
+      router.replace(back.href);
     } catch {
       submittingRef.current = false;
       setSaving(false);
@@ -126,19 +143,31 @@ function MoPatientChart() {
     }
   }
 
+  if (loadErr) {
+    return (
+      <>
+        <Navbar />
+        <main className="max-w-5xl mx-auto p-6 space-y-3">
+          <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{loadErr}</div>
+          <Link href={back.href} className="text-sm underline text-blue-600">{back.label}</Link>
+        </main>
+      </>
+    );
+  }
+
   if (!data) {
     return (
-      <div>
+      <>
         <Navbar />
-        <div className="p-6 text-sm">Loading patient chart...</div>
-      </div>
+        <main className="p-6 text-sm">Loading patient chart...</main>
+      </>
     );
   }
 
   const pt = data.patient;
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-5xl mx-auto p-6 space-y-5 text-sm">
         <div className="flex justify-between items-center">
@@ -146,14 +175,14 @@ function MoPatientChart() {
             <h1 className="text-xl font-bold">{pt.fullName} ({pt.age}y {pt.sex})</h1>
             <p className="text-slate-600">{pt.villageName} · {pt.phoneNo} · Status: {pt.careStatus}</p>
           </div>
-          <Link href={backHref} className="underline text-blue-600">{backLabel}</Link>
+          <Link href={back.href} className="underline text-blue-600">{back.label}</Link>
         </div>
 
-        {err && <div className="p-3 bg-red-50 border border-red-300 text-red-700 rounded">{err}</div>}
+        {err && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 rounded">{err}</div>}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white border p-4 rounded space-y-2">
-            <div className="font-bold">Recent Screenings &amp; Labs</div>
+            <h2 className="font-bold">Recent Screenings &amp; Labs</h2>
             {data.initialScreenings.slice(0, 3).map((s) => (
               <div key={s.id} className="text-xs border-b pb-1">
                 Screening ({s.screenedAt.slice(0, 10)}): BP {s.finalSbp}/{s.finalDbp} · RBS {s.rbsMgDl}
@@ -172,7 +201,7 @@ function MoPatientChart() {
           </div>
 
           <div className="bg-white border p-4 rounded space-y-2">
-            <div className="font-bold">Current Active Card &amp; Annual Checks</div>
+            <h2 className="font-bold">Current Active Card &amp; Annual Checks</h2>
             {data.activeTreatmentPlan ? (
               <div className="text-xs space-y-1">
                 <div>Target BP: &lt;{data.activeTreatmentPlan.bpTargetSbp}/{data.activeTreatmentPlan.bpTargetDbp} · Next Due: {data.activeTreatmentPlan.nextFollowupDueDate}</div>
@@ -195,7 +224,7 @@ function MoPatientChart() {
         <form onSubmit={savePlan} className="bg-white border p-5 rounded space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-2">
             <h2 className="font-bold text-base">Prescribe / Update Digital Treatment Card</h2>
-            <select onChange={(e) => applyPreset(e.target.value)} defaultValue="" className="border p-1.5 rounded text-xs">
+            <select aria-label="Load clinical protocol preset" onChange={(e) => applyPreset(e.target.value)} defaultValue="" className="border p-1.5 rounded text-xs">
               <option value="" disabled>Load IHCI / NP-NCD Protocol...</option>
               {IHCI_NPNCD_PROTOCOLS.map((p) => (
                 <option key={p.id} value={p.id}>{p.title}</option>
@@ -205,18 +234,18 @@ function MoPatientChart() {
 
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={diagHtn} onChange={(e) => setDiagHtn(e.target.checked)} />
+              <input type="checkbox" checked={form.diagHtn} onChange={(e) => setForm((f) => ({ ...f, diagHtn: e.target.checked }))} />
               <span>Hypertension</span>
             </label>
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={diagDm} onChange={(e) => setDiagDm(e.target.checked)} />
+              <input type="checkbox" checked={form.diagDm} onChange={(e) => setForm((f) => ({ ...f, diagDm: e.target.checked }))} />
               <span>Diabetes</span>
             </label>
-            <select value={targetBp} onChange={(e) => setTargetBp(e.target.value as '140/90' | '130/80')} className="border p-1.5 rounded">
+            <select aria-label="Target blood pressure" value={form.targetBp} onChange={(e) => setForm((f) => ({ ...f, targetBp: e.target.value as '140/90' | '130/80' }))} className="border p-1.5 rounded">
               <option value="140/90">Target &lt; 140/90</option>
               <option value="130/80">Target &lt; 130/80</option>
             </select>
-            <select value={refillDays} onChange={(e) => setRefillDays(Number(e.target.value) as 15 | 30 | 60 | 90)} className="border p-1.5 rounded">
+            <select aria-label="Refill duration" value={form.refillDays} onChange={(e) => setForm((f) => ({ ...f, refillDays: Number(e.target.value) as 15 | 30 | 60 | 90 }))} className="border p-1.5 rounded">
               <option value={15}>15 days refill</option>
               <option value={30}>30 days refill</option>
               <option value={60}>60 days refill</option>
@@ -228,9 +257,9 @@ function MoPatientChart() {
             <div className="font-medium">Medications</div>
             {meds.map((m, idx) => (
               <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                <input value={m.drug} onChange={(e) => updateMed(idx, 'drug', e.target.value)} placeholder="Drug" className="border p-1.5 rounded" required />
-                <input value={m.dose} onChange={(e) => updateMed(idx, 'dose', e.target.value)} placeholder="Dose" className="border p-1.5 rounded" required />
-                <input value={m.freq} onChange={(e) => updateMed(idx, 'freq', e.target.value)} placeholder="Freq" className="border p-1.5 rounded" required />
+                <input aria-label={`Medication ${idx + 1} name`} value={m.drug} onChange={(e) => updateMed(idx, 'drug', e.target.value)} placeholder="Drug" className="border p-1.5 rounded" required />
+                <input aria-label={`Medication ${idx + 1} dose`} value={m.dose} onChange={(e) => updateMed(idx, 'dose', e.target.value)} placeholder="Dose" className="border p-1.5 rounded" required />
+                <input aria-label={`Medication ${idx + 1} frequency`} value={m.freq} onChange={(e) => updateMed(idx, 'freq', e.target.value)} placeholder="Freq" className="border p-1.5 rounded" required />
                 <button
                   type="button"
                   onClick={() => setMeds((prev) => prev.filter((_, i) => i !== idx))}
@@ -250,14 +279,14 @@ function MoPatientChart() {
             </button>
           </div>
 
-          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Doctor notes (optional)" className="w-full border p-2 rounded" />
+          <textarea aria-label="Doctor notes" value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} rows={2} placeholder="Doctor notes (optional)" className="w-full border p-2 rounded" />
 
           <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded disabled:opacity-50 disabled:cursor-not-allowed">
             {saving ? 'Saving...' : 'Save Treatment Card'}
           </button>
         </form>
       </main>
-    </div>
+    </>
   );
 }
 

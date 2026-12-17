@@ -26,30 +26,35 @@ interface EscalationRow {
 export default function MoEscalationsPage() {
   const [rows, setRows] = useState<EscalationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/queues/followup')
-      .then((r) => r.json())
-      .then((d) => {
-        if (active) setRows(d.mo_escalations ?? []);
+    const controller = new AbortController();
+    fetch('/api/queues/followup', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load escalations');
+        return r.json();
+      })
+      .then((d) => setRows(d.mo_escalations ?? []))
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load escalations');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-4">
         <div className="flex justify-between items-center">
           <h1 className="text-xl font-bold">MO Escalations ({rows.length})</h1>
           <Link href="/mo" className="text-sm underline text-blue-600">Back to Queue 2</Link>
         </div>
+
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
 
         <div className="bg-white border rounded overflow-x-auto">
           <table className="w-full text-sm text-left">
@@ -104,6 +109,6 @@ export default function MoEscalationsPage() {
           </table>
         </div>
       </main>
-    </div>
+    </>
   );
 }

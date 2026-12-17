@@ -26,26 +26,30 @@ export default function MoPage() {
   const [queue, setQueue] = useState<Queue2Row[]>([]);
   const [counts, setCounts] = useState({ tier1: 0, tier2: 0, tier3: 0, tier4: 0, tier5: 0 });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/queues/diagnosis')
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch('/api/queues/diagnosis', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load Queue 2');
+        return r.json();
+      })
       .then((d) => {
-        if (!active) return;
         setQueue(d.queue ?? []);
         if (d.counts) setCounts(d.counts);
       })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load diagnosis queue');
+      })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-5">
         <div className="flex flex-wrap justify-between items-center gap-2">
@@ -55,6 +59,8 @@ export default function MoPage() {
             <Link href="/mo/defaulters" className="border bg-white px-3 py-1.5 rounded">Defaulters &amp; Analytics</Link>
           </div>
         </div>
+
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
           <div className="bg-white border p-3 rounded">
@@ -139,6 +145,6 @@ export default function MoPage() {
           </table>
         </div>
       </main>
-    </div>
+    </>
   );
 }
