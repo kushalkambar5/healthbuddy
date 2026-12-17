@@ -135,7 +135,14 @@ export default function PatientPage(){
 
         <div className="bg-white border p-4 rounded space-y-1 text-xs">
           <div className="font-bold text-sm mb-1">Care Contacts</div>
-          {data.contacts.assignedAsha && <div>ASHA: {data.contacts.assignedAsha.fullName} ({data.contacts.assignedAsha.phoneNo})</div>}
+          {data.contacts.assignedAsha && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span>ASHA: {data.contacts.assignedAsha.fullName} ({data.contacts.assignedAsha.phoneNo})</span>
+              <a href={`tel:${data.contacts.assignedAsha.phoneNo}`} className="border border-green-600 text-green-700 px-2 py-0.5 rounded">
+                Call ASHA
+              </a>
+            </div>
+          )}
           {data.contacts.aamFacility && <div>AAM: {data.contacts.aamFacility.name}</div>}
           {data.contacts.phcFacility && <div>PHC: {data.contacts.phcFacility.name}</div>}
         </div>

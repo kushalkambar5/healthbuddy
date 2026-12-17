@@ -88,16 +88,21 @@ export default function AshaTasksPage(){
                   </div>
                   {t.referralReason && <div className="text-xs text-slate-500 mt-0.5">{t.referralReason}</div>}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenId(openId === t.id ? null : t.id);
-                    setNotes('');
-                  }}
-                  className="border px-3 py-1 rounded h-fit hover:bg-slate-50"
-                >
-                  {openId === t.id ? 'Cancel' : 'Log Home Visit'}
-                </button>
+                <div className="flex gap-2 h-fit">
+                  <a href={`tel:${t.phoneNo}`} className="border border-green-600 text-green-700 px-3 py-1 rounded">
+                    Call
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenId(openId === t.id ? null : t.id);
+                      setNotes('');
+                    }}
+                    className="border px-3 py-1 rounded h-fit hover:bg-slate-50"
+                  >
+                    {openId === t.id ? 'Cancel' : 'Log Home Visit'}
+                  </button>
+                </div>
               </div>
 
               {openId === t.id && (

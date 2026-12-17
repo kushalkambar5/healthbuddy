@@ -97,7 +97,12 @@ export default function AshaHouseholdsPage(){
                     {p.householdCode && <div className="text-xs text-slate-500">{p.householdCode}</div>}
                   </td>
                   <td className="p-3">{p.age} / {p.sex}</td>
-                  <td className="p-3">{p.phoneNo}</td>
+                  <td className="p-3 whitespace-nowrap">
+                    {p.phoneNo}{' '}
+                    <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2 py-0.5 rounded text-xs ml-1">
+                      Call
+                    </a>
+                  </td>
                   <td className="p-3">{p.villageName}</td>
                   <td className="p-3">{p.careStatus}</td>
                   <td className="p-3">
