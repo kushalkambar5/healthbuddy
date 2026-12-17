@@ -72,7 +72,10 @@ export function Navbar(){
           )}
           <button
             type="button"
-            onClick={() => signOut({callbackUrl: '/login'})}
+            onClick={async () => {
+              await signOut({redirect: false});
+              window.location.href = '/';
+            }}
             className="border px-2.5 py-1 rounded text-slate-700 hover:bg-slate-100"
           >
             Logout
