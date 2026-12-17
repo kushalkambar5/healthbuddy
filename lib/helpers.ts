@@ -26,13 +26,3 @@ export function calculateAge(dob: string | Date,asOf: Date = new Date()): number
   }
   return age;
 }
-
-export function buildLocalizedReminder(params: {
-  patientName: string;
-  dueDate: string;
-  facilityName: string;
-  language?: string;
-}): string{
-  const {patientName,dueDate,facilityName} = params;
-  return `Namaste ${patientName}, your 30-day BP/Sugar checkup & free medicine refill at ${facilityName} is due on ${dueDate}. Do not stop your medicines even when you feel fine.`;
-}

@@ -12,7 +12,7 @@ import {
 } from '@/db/schema';
 import {getCatchmentCondition,requireStaff} from '@/lib/auth/guard';
 import {evaluateAnnualSurveillance} from '@/lib/clinical/rules';
-import {buildLocalizedReminder,calculateAge} from '@/lib/helpers';
+import {calculateAge} from '@/lib/helpers';
 import {syncOverdueAndDropouts} from '@/lib/syncOverdue';
 
 export async function GET(){
@@ -100,12 +100,6 @@ export async function GET(){
       refillDays: plan.refillDays,
       nextFollowupDueDate: plan.nextFollowupDueDate,
       latestVisit,
-      localizedReminder: buildLocalizedReminder({
-        patientName: p.fullName,
-        dueDate: plan.nextFollowupDueDate,
-        facilityName: p.aamFacilityName,
-        language: p.preferredLanguage,
-      }),
     };
 
     if(plan.nextFollowupDueDate >= todayStr && plan.nextFollowupDueDate <= plus5Str){

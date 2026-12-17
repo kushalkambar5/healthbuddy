@@ -14,7 +14,6 @@ interface ActiveFollowupItem {
   bpTargetDbp: number;
   nextFollowupDueDate: string;
   medications: {drug: string; dose: string; freq: string}[];
-  localizedReminder: string;
 }
 
 interface OverdueTaskItem {
@@ -175,7 +174,6 @@ export default function AamFollowupsPage(){
                     <div className="text-xs text-slate-600">
                       Due: {p.nextFollowupDueDate} · Target &lt;{p.bpTargetSbp}/{p.bpTargetDbp} · Meds: {p.medications.map((m) => `${m.drug} ${m.dose}`).join(', ')}
                     </div>
-                    <div className="text-xs text-slate-500 mt-1">Reminder: {p.localizedReminder}</div>
                   </div>
                   <div className="flex gap-1.5 h-fit">
                     <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">

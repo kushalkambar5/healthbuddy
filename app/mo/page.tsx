@@ -50,23 +50,23 @@ export default function MoPage(){
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
-          <div className="bg-red-50 border border-red-200 p-3 rounded">
+          <div className="bg-white border p-3 rounded">
             <div className="text-xs text-red-800">Tier 1 Emergency</div>
             <div className="text-xl font-bold">{counts.tier1}</div>
           </div>
-          <div className="bg-amber-50 border border-amber-200 p-3 rounded">
+          <div className="bg-white border p-3 rounded">
             <div className="text-xs text-amber-800">Tier 2 Urgent</div>
             <div className="text-xl font-bold">{counts.tier2}</div>
           </div>
-          <div className="bg-orange-50 border border-orange-200 p-3 rounded">
+          <div className="bg-white border p-3 rounded">
             <div className="text-xs text-orange-800">Tier 3 DM</div>
             <div className="text-xl font-bold">{counts.tier3}</div>
           </div>
-          <div className="bg-sky-50 border border-sky-200 p-3 rounded">
+          <div className="bg-white border p-3 rounded">
             <div className="text-xs text-sky-800">Tier 4 Standard</div>
             <div className="text-xl font-bold">{counts.tier4}</div>
           </div>
-          <div className="bg-slate-50 border p-3 rounded">
+          <div className="bg-white border p-3 rounded">
             <div className="text-xs text-slate-600">Tier 5 (At AAM)</div>
             <div className="text-xl font-bold">{counts.tier5}</div>
           </div>
