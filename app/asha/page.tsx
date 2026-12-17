@@ -12,50 +12,72 @@ interface VillageStat {
   activeCareCount: number;
 }
 
+interface AshaSummary {
+  stats: VillageStat[];
+  facilityName: string;
+  q1Count: number;
+  taskCount: number;
+}
+
 export default function AshaPage() {
-  const [stats, setStats] = useState<VillageStat[]>([]);
-  const [facilityName, setFacilityName] = useState('');
-  const [q1Count, setQ1Count] = useState(0);
-  const [taskCount, setTaskCount] = useState(0);
+  const [summary, setSummary] = useState<AshaSummary>({
+    stats: [],
+    facilityName: '',
+    q1Count: 0,
+    taskCount: 0,
+  });
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     Promise.all([
-      fetch('/api/catchment/meta').then((r) => r.json()),
-      fetch('/api/queues/screening').then((r) => r.json()),
-      fetch('/api/dropout-tasks?status=OPEN').then((r) => (r.ok ? r.json() : { tasks: [] })).catch(() => ({ tasks: [] })),
+      fetch('/api/catchment/meta', { signal: controller.signal }).then((r) => {
+        if (!r.ok) throw new Error('Failed to load catchment info');
+        return r.json();
+      }),
+      fetch('/api/queues/screening', { signal: controller.signal }).then((r) => {
+        if (!r.ok) throw new Error('Failed to load screening queue');
+        return r.json();
+      }),
+      fetch('/api/dropout-tasks?status=OPEN', { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : { tasks: [] }))
+        .catch(() => ({ tasks: [] })),
     ])
       .then(([meta, q1, tasks]) => {
-        if (!active) return;
-        setStats(meta.villageStats ?? []);
-        setFacilityName(meta.facility?.name ?? '');
-        setQ1Count(q1.total ?? 0);
-        setTaskCount((tasks.tasks ?? []).length);
+        setSummary({
+          stats: meta.villageStats ?? [],
+          facilityName: meta.facility?.name ?? '',
+          q1Count: q1.total ?? 0,
+          taskCount: (tasks.tasks ?? []).length,
+        });
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load dashboard summary');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   let totalReg = 0;
   let totalActive = 0;
-  for (const v of stats) {
+  for (const v of summary.stats) {
     totalReg += v.registeredPeopleCount ?? 0;
     totalActive += v.activeCareCount ?? 0;
   }
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-5xl mx-auto p-6 space-y-6">
         <div>
           <h1 className="text-xl font-bold">ASHA Dashboard</h1>
-          <p className="text-sm text-slate-600">{facilityName || 'Assigned AAM'}</p>
+          <p className="text-sm text-slate-600">{summary.facilityName || 'Assigned AAM'}</p>
         </div>
+
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white border p-4 rounded">
@@ -64,11 +86,11 @@ export default function AshaPage() {
           </div>
           <div className="bg-white border p-4 rounded">
             <div className="text-xs text-slate-500">Queue 1 Waiting</div>
-            <div className="text-2xl font-bold mt-1">{q1Count}</div>
+            <div className="text-2xl font-bold mt-1">{summary.q1Count}</div>
           </div>
           <div className="bg-white border p-4 rounded">
             <div className="text-xs text-slate-500">Open Followup Tasks</div>
-            <div className="text-2xl font-bold mt-1">{loading ? '...' : taskCount}</div>
+            <div className="text-2xl font-bold mt-1">{loading ? '...' : summary.taskCount}</div>
           </div>
         </div>
 
@@ -77,7 +99,7 @@ export default function AshaPage() {
             Register Patient + CBAC
           </Link>
           <Link href="/asha/tasks" className="border bg-white px-4 py-2 rounded">
-            Open Tasks ({taskCount})
+            Open Tasks ({summary.taskCount})
           </Link>
           <Link href="/asha/households" className="border bg-white px-4 py-2 rounded">
             Households ({totalActive} Active Care)
@@ -95,7 +117,7 @@ export default function AshaPage() {
               </tr>
             </thead>
             <tbody>
-              {stats.map((v) => (
+              {summary.stats.map((v) => (
                 <tr key={v.villageId} className="border-b last:border-0">
                   <td className="p-3 font-medium">{v.villageName}</td>
                   <td className="p-3">{v.workersCount}</td>
@@ -103,7 +125,7 @@ export default function AshaPage() {
                   <td className="p-3">{v.activeCareCount}</td>
                 </tr>
               ))}
-              {stats.length === 0 && (
+              {summary.stats.length === 0 && (
                 <tr>
                   <td colSpan={4} className="p-3 text-slate-500">
                     {loading ? 'Loading...' : 'No villages assigned'}
@@ -114,6 +136,6 @@ export default function AshaPage() {
           </table>
         </div>
       </main>
-    </div>
+    </>
   );
 }

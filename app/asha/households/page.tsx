@@ -28,35 +28,45 @@ export default function AshaHouseholdsPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   function loadList(q: string, st: string) {
     setLoading(true);
+    setError('');
     fetch(buildPatientQuery(q, st))
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load patients');
+        return r.json();
+      })
       .then((d) => setRows(d.patients ?? []))
+      .catch(() => setError('Could not load household list'))
       .finally(() => setLoading(false));
   }
 
   useEffect(() => {
-    let active = true;
-    fetch(buildPatientQuery('', 'ALL'))
-      .then((r) => r.json())
-      .then((d) => {
-        if (active) setRows(d.patients ?? []);
+    const controller = new AbortController();
+    fetch(buildPatientQuery('', 'ALL'), { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load patients');
+        return r.json();
+      })
+      .then((d) => setRows(d.patients ?? []))
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load household list');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-4">
         <h1 className="text-xl font-bold">Households &amp; Registered Adults</h1>
+
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
 
         <form
           onSubmit={(e) => {
@@ -66,12 +76,14 @@ export default function AshaHouseholdsPage() {
           className="flex flex-wrap gap-2 text-sm"
         >
           <input
+            aria-label="Search name, phone or household"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name, phone or household"
             className="border bg-white p-2 rounded w-64"
           />
           <select
+            aria-label="Filter by care status"
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
@@ -141,6 +153,6 @@ export default function AshaHouseholdsPage() {
           </table>
         </div>
       </main>
-    </div>
+    </>
   );
 }
