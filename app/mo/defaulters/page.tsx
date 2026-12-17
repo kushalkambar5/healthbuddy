@@ -31,25 +31,53 @@ interface DefaulterTask {
 }
 
 export default function MoDefaultersPage() {
-  const [ana, setAna] = useState<DashboardData | null>(null);
+  const [analytics, setAnalytics] = useState<DashboardData | null>(null);
   const [defaulters, setDefaulters] = useState<DefaulterTask[]>([]);
+  const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const syncingRef = useRef(false);
 
   function loadAll() {
+    setError('');
     Promise.all([
-      fetch('/api/analytics/mo-dashboard').then((r) => r.json()),
-      fetch('/api/queues/followup').then((r) => r.json()),
-    ]).then(([d, q3]) => {
-      setAna(d);
-      setDefaulters(q3.defaulter_90_plus ?? []);
-    });
+      fetch('/api/analytics/mo-dashboard').then((r) => {
+        if (!r.ok) throw new Error('Failed to load analytics');
+        return r.json();
+      }),
+      fetch('/api/queues/followup').then((r) => {
+        if (!r.ok) throw new Error('Failed to load defaulters');
+        return r.json();
+      }),
+    ])
+      .then(([d, q3]) => {
+        setAnalytics(d);
+        setDefaulters(q3.defaulter_90_plus ?? []);
+      })
+      .catch(() => setError('Could not load defaulters or district analytics'));
   }
 
   useEffect(() => {
-    loadAll();
+    const controller = new AbortController();
+    Promise.all([
+      fetch('/api/analytics/mo-dashboard', { signal: controller.signal }).then((r) => {
+        if (!r.ok) throw new Error('Failed to load analytics');
+        return r.json();
+      }),
+      fetch('/api/queues/followup', { signal: controller.signal }).then((r) => {
+        if (!r.ok) throw new Error('Failed to load defaulters');
+        return r.json();
+      }),
+    ])
+      .then(([d, q3]) => {
+        setAnalytics(d);
+        setDefaulters(q3.defaulter_90_plus ?? []);
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load defaulters or district analytics');
+      });
+    return () => controller.abort();
   }, []);
 
   async function syncNow() {
@@ -80,7 +108,7 @@ export default function MoDefaultersPage() {
   }
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-6 text-sm">
         <div className="flex flex-wrap justify-between items-center gap-2">
@@ -93,41 +121,42 @@ export default function MoDefaultersPage() {
           </div>
         </div>
 
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 rounded">{error}</div>}
         {msg && <div className="p-3 bg-blue-50 border border-blue-200 rounded">{msg}</div>}
 
-        {ana && (
+        {analytics && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <div className="bg-white border p-3 rounded">
                 <div className="text-xs text-slate-500">Registered</div>
-                <div className="text-xl font-bold">{ana.kpis.totalRegistered}</div>
+                <div className="text-xl font-bold">{analytics.kpis.totalRegistered}</div>
               </div>
               <div className="bg-white border p-3 rounded">
                 <div className="text-xs text-slate-500">Screened %</div>
-                <div className="text-xl font-bold">{ana.kpis.screenedPct}%</div>
+                <div className="text-xl font-bold">{analytics.kpis.screenedPct}%</div>
               </div>
               <div className="bg-white border p-3 rounded">
                 <div className="text-xs text-slate-500">Active Care</div>
-                <div className="text-xl font-bold">{ana.kpis.activeCareCount}</div>
+                <div className="text-xl font-bold">{analytics.kpis.activeCareCount}</div>
               </div>
               <div className="bg-white border p-3 rounded">
                 <div className="text-xs text-slate-500">BP Control</div>
-                <div className="text-xl font-bold">{ana.kpis.bpControlRatePct}%</div>
+                <div className="text-xl font-bold">{analytics.kpis.bpControlRatePct}%</div>
               </div>
               <div className="bg-white border p-3 rounded">
                 <div className="text-xs text-slate-500">Sugar Control</div>
-                <div className="text-xl font-bold">{ana.kpis.glucoseControlRatePct}%</div>
+                <div className="text-xl font-bold">{analytics.kpis.glucoseControlRatePct}%</div>
               </div>
               <div className="bg-white border p-3 rounded">
                 <div className="text-xs text-slate-500">Organ Checks Due</div>
-                <div className="text-xl font-bold">{ana.kpis.overdueOrganChecksCount}</div>
+                <div className="text-xl font-bold">{analytics.kpis.overdueOrganChecksCount}</div>
               </div>
             </div>
 
-            {ana.stockoutAlerts.length > 0 && (
+            {analytics.stockoutAlerts.length > 0 && (
               <div className="bg-amber-50 border border-amber-300 p-4 rounded space-y-1">
-                <div className="font-bold">Medicine Stockout Alerts ({ana.stockoutAlerts.length})</div>
-                {ana.stockoutAlerts.map((a) => (
+                <div className="font-bold">Medicine Stockout Alerts ({analytics.stockoutAlerts.length})</div>
+                {analytics.stockoutAlerts.map((a) => (
                   <div key={a.id} className="text-xs">
                     {a.aamFacilityName} ({a.villageName}) · {a.patientName}: {a.notes}
                   </div>
@@ -148,7 +177,7 @@ export default function MoDefaultersPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {ana.villageBreakdown.map((v) => (
+                    {analytics.villageBreakdown.map((v) => (
                       <tr key={v.villageId} className="border-b last:border-0">
                         <td className="p-2 font-medium">{v.villageName}</td>
                         <td className="p-2">{v.registered}</td>
@@ -170,7 +199,7 @@ export default function MoDefaultersPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {ana.reasonBreakdown.map((r) => (
+                    {analytics.reasonBreakdown.map((r) => (
                       <tr key={r.code} className="border-b last:border-0">
                         <td className="p-2">{r.label}</td>
                         <td className="p-2 font-bold">{r.count}</td>
@@ -202,10 +231,9 @@ export default function MoDefaultersPage() {
               {openId === d.taskId && (
                 <DropoutResolveForm
                   taskId={d.taskId}
-                  successMessage="Defaulter task updated"
-                  onResolved={(message) => {
+                  onSaved={() => {
                     setOpenId(null);
-                    setMsg(message);
+                    setMsg('Defaulter task updated');
                     loadAll();
                   }}
                   onError={setMsg}
@@ -216,6 +244,6 @@ export default function MoDefaultersPage() {
           {defaulters.length === 0 && <div className="bg-white border p-4 rounded text-slate-500">No 90+ day defaulters</div>}
         </section>
       </main>
-    </div>
+    </>
   );
 }

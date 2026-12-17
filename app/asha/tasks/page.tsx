@@ -20,43 +20,52 @@ interface TaskRow {
 export default function AshaTasksPage() {
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
 
   function loadTasks() {
     setLoading(true);
+    setError('');
     fetch('/api/dropout-tasks?status=OPEN')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load tasks');
+        return r.json();
+      })
       .then((d) => setTasks(d.tasks ?? []))
+      .catch(() => setError('Could not load outreach tasks'))
       .finally(() => setLoading(false));
   }
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/dropout-tasks?status=OPEN')
-      .then((r) => r.json())
-      .then((d) => {
-        if (active) setTasks(d.tasks ?? []);
+    const controller = new AbortController();
+    fetch('/api/dropout-tasks?status=OPEN', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load tasks');
+        return r.json();
+      })
+      .then((d) => setTasks(d.tasks ?? []))
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load outreach tasks');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-5xl mx-auto p-6 space-y-4">
         <h1 className="text-xl font-bold">ASHA Outreach &amp; Dropout Tasks</h1>
 
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
         {msg && <div className="p-2 bg-blue-50 border border-blue-200 text-sm rounded">{msg}</div>}
 
         {loading && <div className="text-sm text-slate-500">Loading tasks...</div>}
 
-        {!loading && tasks.length === 0 && (
+        {!loading && !error && tasks.length === 0 && (
           <div className="bg-white border p-4 rounded text-sm text-slate-600">
             No open outreach tasks right now.
           </div>
@@ -92,15 +101,10 @@ export default function AshaTasksPage() {
               {openId === t.id && (
                 <DropoutResolveForm
                   taskId={t.id}
-                  showLabels
-                  multilineNotes
-                  notesPlaceholder="What did you tell the patient / family?"
-                  reengagedLabel="Mark Re-engaged"
-                  closeLabel="Close Task"
-                  successMessage="Task updated"
-                  onResolved={(message) => {
+                  multiline
+                  onSaved={() => {
                     setOpenId(null);
-                    setMsg(message);
+                    setMsg('Task updated');
                     loadTasks();
                   }}
                   onError={setMsg}
@@ -110,6 +114,6 @@ export default function AshaTasksPage() {
           ))}
         </div>
       </main>
-    </div>
+    </>
   );
 }

@@ -1,35 +1,24 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { DROPOUT_REASONS } from '@/lib/clinical/rules';
 
 interface DropoutResolveFormProps {
   taskId: string;
-  showLabels?: boolean;
-  multilineNotes?: boolean;
-  notesPlaceholder?: string;
-  reengagedLabel?: string;
-  closeLabel?: string;
   allowClose?: boolean;
-  successMessage: string;
-  errorMessage?: string;
-  onResolved: (message: string) => void;
-  onError: (message: string) => void;
+  multiline?: boolean;
+  onSaved: () => void;
+  onError: (msg: string) => void;
 }
 
 export function DropoutResolveForm({
   taskId,
-  showLabels = false,
-  multilineNotes = false,
-  notesPlaceholder = 'Notes',
-  reengagedLabel = 'Re-engaged',
-  closeLabel = 'Close',
   allowClose = true,
-  successMessage,
-  errorMessage = 'Failed to update task',
-  onResolved,
+  multiline = false,
+  onSaved,
   onError,
 }: DropoutResolveFormProps) {
+  const uid = useId();
   const [reasonCode, setReasonCode] = useState<string>(DROPOUT_REASONS[0].code);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
@@ -51,13 +40,13 @@ export function DropoutResolveForm({
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
-        onError(d.error || errorMessage);
+        onError(d.error || 'Failed to update task');
         return;
       }
       setNotes('');
-      onResolved(successMessage);
+      onSaved();
     } catch {
-      onError(errorMessage);
+      onError('Failed to update task');
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -67,8 +56,9 @@ export function DropoutResolveForm({
   return (
     <div className="border-t pt-2 space-y-2">
       <div>
-        {showLabels && <label className="block text-xs font-medium mb-1">Reason</label>}
+        <label htmlFor={`${uid}-reason`} className="block text-xs font-medium mb-1">Reason</label>
         <select
+          id={`${uid}-reason`}
           value={reasonCode}
           onChange={(e) => setReasonCode(e.target.value)}
           className="w-full border p-1.5 rounded"
@@ -79,20 +69,22 @@ export function DropoutResolveForm({
         </select>
       </div>
       <div>
-        {showLabels && <label className="block text-xs font-medium mb-1">Visit Notes</label>}
-        {multilineNotes ? (
+        <label htmlFor={`${uid}-notes`} className="block text-xs font-medium mb-1">Notes</label>
+        {multiline ? (
           <textarea
+            id={`${uid}-notes`}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            placeholder={notesPlaceholder}
+            placeholder="What did you tell the patient / family?"
             className="w-full border p-2 rounded"
           />
         ) : (
           <input
+            id={`${uid}-notes`}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder={notesPlaceholder}
+            placeholder="Notes"
             className="w-full border p-1.5 rounded"
           />
         )}
@@ -104,7 +96,7 @@ export function DropoutResolveForm({
           onClick={() => submitStatus('RE_ENGAGED')}
           className="bg-blue-600 text-white px-3 py-1 rounded text-xs disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {saving ? 'Saving...' : reengagedLabel}
+          {saving ? 'Saving...' : 'Mark Re-engaged'}
         </button>
         {allowClose && (
           <button
@@ -113,7 +105,7 @@ export function DropoutResolveForm({
             onClick={() => submitStatus('CLOSED')}
             className="border px-3 py-1 rounded text-xs disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {saving ? 'Saving...' : closeLabel}
+            {saving ? 'Saving...' : 'Close Task'}
           </button>
         )}
       </div>

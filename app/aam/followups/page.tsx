@@ -186,12 +186,9 @@ export default function AamFollowupsPage() {
                   <DropoutResolveForm
                     taskId={t.taskId}
                     allowClose={false}
-                    reengagedLabel="Mark Re-engaged"
-                    successMessage="Outreach task updated"
-                    errorMessage="Failed to update outreach task"
-                    onResolved={(message) => {
+                    onSaved={() => {
                       setTaskOpenId(null);
-                      setMsg(message);
+                      setMsg('Outreach task updated');
                       loadQueue();
                     }}
                     onError={setMsg}
