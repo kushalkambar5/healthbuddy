@@ -11,7 +11,7 @@ await client.connect();
 
 const { rowCount } = await client.query(
   'SELECT 1 FROM pg_database WHERE datname = $1',
-  [dbName]
+  [dbName],
 );
 
 if (rowCount === 0) {

@@ -1,40 +1,35 @@
-import {NextResponse} from 'next/server';
-import {and,eq,inArray} from 'drizzle-orm';
-import {db} from '@/db';
-import {dropoutTasks,routineFollowupVisits,treatmentPlans} from '@/db/schema';
-import {assertPatientAccess,requireStaff} from '@/lib/auth/guard';
-import {evaluateFollowupVisit} from '@/lib/clinical/rules';
-import {addDaysIso} from '@/lib/helpers';
-import {createFollowupSchema} from '@/lib/schemas';
+import { NextResponse } from 'next/server';
+import { and, eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { routineFollowupVisits, treatmentPlans } from '@/db/schema';
+import { parseJsonBody, resolveOpenDropoutTasks } from '@/lib/api';
+import { assertPatientAccess, requireStaff } from '@/lib/auth/guard';
+import { evaluateFollowupVisit } from '@/lib/clinical/rules';
+import { addDaysIso } from '@/lib/helpers';
+import { createFollowupSchema } from '@/lib/schemas';
 
-export async function POST(request: Request){
-  const auth = await requireStaff(['ANM','MPW','CHO','MO']);
-  if(!auth.ok) return auth.response;
+export async function POST(request: Request) {
+  const auth = await requireStaff(['ANM', 'MPW', 'CHO', 'MO']);
+  if (!auth.ok) return auth.response;
 
   try {
-    const body = await request.json();
-    const parsed = createFollowupSchema.safeParse(body);
-    if(!parsed.success){
-      return NextResponse.json(
-        {error: parsed.error.issues[0]?.message ?? 'Invalid follow-up payload'},
-        {status: 400},
-      );
-    }
+    const parsed = await parseJsonBody(request, createFollowupSchema, 'Invalid follow-up values');
+    if (!parsed.ok) return parsed.response;
 
     const data = parsed.data;
-    const access = await assertPatientAccess(auth.user,data.patientId);
-    if(!access.ok) return access.response;
+    const access = await assertPatientAccess(auth.user, data.patientId);
+    if (!access.ok) return access.response;
 
     const [activePlan] = await db
       .select()
       .from(treatmentPlans)
-      .where(and(eq(treatmentPlans.patientId,data.patientId),eq(treatmentPlans.isActive,true)))
+      .where(and(eq(treatmentPlans.patientId, data.patientId), eq(treatmentPlans.isActive, true)))
       .limit(1);
 
-    if(!activePlan){
+    if (!activePlan) {
       return NextResponse.json(
-        {error: 'Patient has no active Digital Treatment Card. MO must initiate treatment first.'},
-        {status: 400},
+        { error: 'No active treatment plan found. A Medical Officer must start treatment first.' },
+        { status: 400 },
       );
     }
 
@@ -49,7 +44,7 @@ export async function POST(request: Request){
       hasRedFlagSymptoms: data.hasRedFlagSymptoms,
     });
 
-    const cycleDays = data.medicineRefillIssuedDays > 0 ? data.medicineRefillIssuedDays : activePlan.refillDays || 30;
+    const cycleDays = data.medicineRefillIssuedDays > 0 ? data.medicineRefillIssuedDays : activePlan.refillDays;
     const nextDue = addDaysIso(cycleDays);
 
     const res = await db.transaction(async (tx) => {
@@ -79,24 +74,15 @@ export async function POST(request: Request){
 
       await tx
         .update(treatmentPlans)
-        .set({nextFollowupDueDate: nextDue,updatedAt: new Date()})
-        .where(eq(treatmentPlans.id,activePlan.id));
+        .set({ nextFollowupDueDate: nextDue, updatedAt: new Date() })
+        .where(eq(treatmentPlans.id, activePlan.id));
 
-      const resolvedTasks = await tx
-        .update(dropoutTasks)
-        .set({
-          status: 'RE_ENGAGED',
-          resolvedBy: auth.user.id,
-          resolvedAt: new Date(),
-          outreachNotes: `Re-engaged at follow-up visit (${data.sbp}/${data.dbp} mmHg).`,
-          updatedAt: new Date(),
-        })
-        .where(and(
-          eq(dropoutTasks.patientId,data.patientId),
-          inArray(dropoutTasks.taskType,['DAY_31_60_ASHA','DAY_61_90_CHO_ANM','DAY_90_PLUS_MO_DEFAULTER']),
-          eq(dropoutTasks.status,'OPEN'),
-        ))
-        .returning({id: dropoutTasks.id});
+      const resolvedTasks = await resolveOpenDropoutTasks(tx, {
+        patientId: data.patientId,
+        taskTypes: ['DAY_31_60_ASHA', 'DAY_61_90_CHO_ANM', 'DAY_90_PLUS_MO_DEFAULTER'],
+        resolvedBy: auth.user.id,
+        outreachNotes: `Re-engaged at follow-up visit (${data.sbp}/${data.dbp} mmHg).`,
+      });
 
       return {
         visit,
@@ -106,9 +92,9 @@ export async function POST(request: Request){
       };
     });
 
-    return NextResponse.json(res,{status: 201});
-  } catch(err){
-    console.error('Create followup error:',err);
-    return NextResponse.json({error: 'Unable to record 30-day follow-up visit'},{status: 500});
+    return NextResponse.json(res, { status: 201 });
+  } catch (err) {
+    console.error('Create followup error:', err);
+    return NextResponse.json({ error: 'Could not save follow-up visit' }, { status: 500 });
   }
 }

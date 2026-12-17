@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
-import {DROPOUT_REASONS} from '@/lib/clinical/rules';
+import { useEffect, useState } from 'react';
+import { DropoutResolveForm } from '@/components/DropoutResolveForm';
+import { Navbar } from '@/components/Navbar';
 
 interface TaskRow {
   id: string;
@@ -17,15 +17,13 @@ interface TaskRow {
   nextFollowupDueDate: string | null;
 }
 
-export default function AshaTasksPage(){
-  const [tasks,setTasks] = useState<TaskRow[]>([]);
-  const [loading,setLoading] = useState(true);
-  const [openId,setOpenId] = useState<string | null>(null);
-  const [reasonCode,setReasonCode] = useState<string>(DROPOUT_REASONS[0].code);
-  const [notes,setNotes] = useState('');
-  const [msg,setMsg] = useState('');
+export default function AshaTasksPage() {
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
 
-  function loadTasks(){
+  function loadTasks() {
     setLoading(true);
     fetch('/api/dropout-tasks?status=OPEN')
       .then((r) => r.json())
@@ -34,30 +32,19 @@ export default function AshaTasksPage(){
   }
 
   useEffect(() => {
-    loadTasks();
-  },[]);
-
-  async function saveTask(id: string,status: 'RE_ENGAGED' | 'CLOSED'){
-    setMsg('');
-    const res = await fetch(`/api/dropout-tasks/${id}`,{
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        reasonCode,
-        outreachNotes: notes.trim() || null,
-        status,
-      }),
-    });
-    if(res.ok){
-      setOpenId(null);
-      setNotes('');
-      setMsg('Task updated');
-      loadTasks();
-    } else {
-      const d = await res.json().catch(() => ({}));
-      setMsg(d.error || 'Failed to update task');
-    }
-  }
+    let active = true;
+    fetch('/api/dropout-tasks?status=OPEN')
+      .then((r) => r.json())
+      .then((d) => {
+        if (active) setTasks(d.tasks ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>
@@ -94,10 +81,7 @@ export default function AshaTasksPage(){
                   </a>
                   <button
                     type="button"
-                    onClick={() => {
-                      setOpenId(openId === t.id ? null : t.id);
-                      setNotes('');
-                    }}
+                    onClick={() => setOpenId(openId === t.id ? null : t.id)}
                     className="border px-3 py-1 rounded h-fit hover:bg-slate-50"
                   >
                     {openId === t.id ? 'Cancel' : 'Log Home Visit'}
@@ -106,46 +90,21 @@ export default function AshaTasksPage(){
               </div>
 
               {openId === t.id && (
-                <div className="border-t pt-3 space-y-2">
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Reason</label>
-                    <select
-                      value={reasonCode}
-                      onChange={(e) => setReasonCode(e.target.value)}
-                      className="w-full border p-2 rounded"
-                    >
-                      {DROPOUT_REASONS.map((r) => (
-                        <option key={r.code} value={r.code}>{r.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium mb-1">Visit Notes</label>
-                    <textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      rows={2}
-                      className="w-full border p-2 rounded"
-                      placeholder="What did you tell the patient / family?"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => saveTask(t.id,'RE_ENGAGED')}
-                      className="bg-blue-600 text-white px-3 py-1.5 rounded"
-                    >
-                      Mark Re-engaged
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => saveTask(t.id,'CLOSED')}
-                      className="border px-3 py-1.5 rounded"
-                    >
-                      Close Task
-                    </button>
-                  </div>
-                </div>
+                <DropoutResolveForm
+                  taskId={t.id}
+                  showLabels
+                  multilineNotes
+                  notesPlaceholder="What did you tell the patient / family?"
+                  reengagedLabel="Mark Re-engaged"
+                  closeLabel="Close Task"
+                  successMessage="Task updated"
+                  onResolved={(message) => {
+                    setOpenId(null);
+                    setMsg(message);
+                    loadTasks();
+                  }}
+                  onError={setMsg}
+                />
               )}
             </div>
           ))}

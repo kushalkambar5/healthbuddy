@@ -1,54 +1,54 @@
-import {NextResponse} from 'next/server';
-import {asc,eq,inArray} from 'drizzle-orm';
-import {db} from '@/db';
-import {facilities,patients,staffVillageAssignments,villages} from '@/db/schema';
-import {requireStaff} from '@/lib/auth/guard';
+import { NextResponse } from 'next/server';
+import { asc, eq, inArray } from 'drizzle-orm';
+import { db } from '@/db';
+import { facilities, patients, staffVillageAssignments, villages } from '@/db/schema';
+import { requireStaff } from '@/lib/auth/guard';
 
-export async function GET(){
+export async function GET() {
   const auth = await requireStaff();
-  if(!auth.ok) return auth.response;
+  if (!auth.ok) return auth.response;
 
   const staff = auth.user;
 
   const [myFacility] = await db
     .select()
     .from(facilities)
-    .where(eq(facilities.id,staff.facilityId))
+    .where(eq(facilities.id, staff.facilityId))
     .limit(1);
 
   const parentPhc = myFacility?.parentPhcId
-    ? (await db.select().from(facilities).where(eq(facilities.id,myFacility.parentPhcId)).limit(1))[0] ?? null
+    ? (await db.select().from(facilities).where(eq(facilities.id, myFacility.parentPhcId)).limit(1))[0] ?? null
     : myFacility?.type === 'PHC'
       ? myFacility
       : null;
 
   let catchmentVillages: (typeof villages.$inferSelect)[] = [];
-  if(staff.role === 'ASHA'){
-    if(staff.assignedVillageIds.length > 0){
+  if (staff.role === 'ASHA') {
+    if (staff.assignedVillageIds.length > 0) {
       catchmentVillages = await db
         .select()
         .from(villages)
-        .where(inArray(villages.id,staff.assignedVillageIds))
+        .where(inArray(villages.id, staff.assignedVillageIds))
         .orderBy(asc(villages.name));
     }
-  } else if(staff.role === 'ANM' || staff.role === 'MPW' || staff.role === 'CHO'){
+  } else if (staff.role === 'ANM' || staff.role === 'MPW' || staff.role === 'CHO') {
     catchmentVillages = await db
       .select()
       .from(villages)
-      .where(eq(villages.aamFacilityId,staff.facilityId))
+      .where(eq(villages.aamFacilityId, staff.facilityId))
       .orderBy(asc(villages.name));
   } else {
-    // LAB_TECH / MO: grab all villages under AAMs linked to this PHC
+    // LAB_TECH / MO see all villages under AAMs linked to this PHC
     const linkedAams = await db
-      .select({id: facilities.id})
+      .select({ id: facilities.id })
       .from(facilities)
-      .where(eq(facilities.parentPhcId,staff.facilityId));
+      .where(eq(facilities.parentPhcId, staff.facilityId));
     const aamIds = linkedAams.map((f) => f.id);
-    if(aamIds.length > 0){
+    if (aamIds.length > 0) {
       catchmentVillages = await db
         .select()
         .from(villages)
-        .where(inArray(villages.aamFacilityId,aamIds))
+        .where(inArray(villages.aamFacilityId, aamIds))
         .orderBy(asc(villages.name));
     }
   }
@@ -63,32 +63,31 @@ export async function GET(){
     activeCareCount: number;
   }[] = [];
 
-  if(villageIds.length > 0){
-    // compute village stats directly since schema doesnt have a village_stats view
-    const [assigns,pts] = await Promise.all([
+  if (villageIds.length > 0) {
+    const [assigns, pts] = await Promise.all([
       db
-        .select({villageId: staffVillageAssignments.villageId,staffId: staffVillageAssignments.staffId})
+        .select({ villageId: staffVillageAssignments.villageId, staffId: staffVillageAssignments.staffId })
         .from(staffVillageAssignments)
-        .where(inArray(staffVillageAssignments.villageId,villageIds)),
+        .where(inArray(staffVillageAssignments.villageId, villageIds)),
       db
-        .select({villageId: patients.villageId,careStatus: patients.careStatus})
+        .select({ villageId: patients.villageId, careStatus: patients.careStatus })
         .from(patients)
-        .where(inArray(patients.villageId,villageIds)),
+        .where(inArray(patients.villageId, villageIds)),
     ]);
 
-    const workerSets = new Map<string,Set<string>>();
-    for(const a of assigns){
+    const workerSets = new Map<string, Set<string>>();
+    for (const a of assigns) {
       const s = workerSets.get(a.villageId) ?? new Set<string>();
       s.add(a.staffId);
-      workerSets.set(a.villageId,s);
+      workerSets.set(a.villageId, s);
     }
 
-    const ptCounts = new Map<string,{total: number; active: number}>();
-    for(const p of pts){
-      const c = ptCounts.get(p.villageId) ?? {total: 0,active: 0};
+    const ptCounts = new Map<string, { total: number; active: number }>();
+    for (const p of pts) {
+      const c = ptCounts.get(p.villageId) ?? { total: 0, active: 0 };
       c.total++;
-      if(p.careStatus === 'ACTIVE_CARE') c.active++;
-      ptCounts.set(p.villageId,c);
+      if (p.careStatus === 'ACTIVE_CARE') c.active++;
+      ptCounts.set(p.villageId, c);
     }
 
     stats = catchmentVillages.map((v) => {

@@ -1,7 +1,7 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
+import { useEffect, useState } from 'react';
+import { Navbar } from '@/components/Navbar';
 
 interface PatientRow {
   id: string;
@@ -12,30 +12,45 @@ interface PatientRow {
   householdCode: string | null;
   villageName: string;
   careStatus: string;
-  latestCbac: {cbacScore: number; isHighRisk: boolean} | null;
-  latestScreening: {finalSbp: number; finalDbp: number; rbsMgDl: number} | null;
+  latestCbac: { cbacScore: number; isHighRisk: boolean } | null;
+  latestScreening: { finalSbp: number; finalDbp: number; rbsMgDl: number } | null;
 }
 
-export default function AshaHouseholdsPage(){
-  const [rows,setRows] = useState<PatientRow[]>([]);
-  const [search,setSearch] = useState('');
-  const [status,setStatus] = useState('ALL');
-  const [loading,setLoading] = useState(true);
+function buildPatientQuery(q: string, st: string) {
+  const params = new URLSearchParams();
+  if (q.trim()) params.set('search', q.trim());
+  if (st !== 'ALL') params.set('status', st);
+  return `/api/patients?${params.toString()}`;
+}
 
-  function loadList(q: string,st: string){
+export default function AshaHouseholdsPage() {
+  const [rows, setRows] = useState<PatientRow[]>([]);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('ALL');
+  const [loading, setLoading] = useState(true);
+
+  function loadList(q: string, st: string) {
     setLoading(true);
-    const params = new URLSearchParams();
-    if(q.trim()) params.set('search',q.trim());
-    if(st !== 'ALL') params.set('status',st);
-    fetch(`/api/patients?${params.toString()}`)
+    fetch(buildPatientQuery(q, st))
       .then((r) => r.json())
       .then((d) => setRows(d.patients ?? []))
       .finally(() => setLoading(false));
   }
 
   useEffect(() => {
-    loadList('','ALL');
-  },[]);
+    let active = true;
+    fetch(buildPatientQuery('', 'ALL'))
+      .then((r) => r.json())
+      .then((d) => {
+        if (active) setRows(d.patients ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>
@@ -46,21 +61,21 @@ export default function AshaHouseholdsPage(){
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            loadList(search,status);
+            loadList(search, status);
           }}
           className="flex flex-wrap gap-2 text-sm"
         >
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search name,phone or household"
+            placeholder="Search name, phone or household"
             className="border bg-white p-2 rounded w-64"
           />
           <select
             value={status}
             onChange={(e) => {
               setStatus(e.target.value);
-              loadList(search,e.target.value);
+              loadList(search, e.target.value);
             }}
             className="border bg-white p-2 rounded"
           >

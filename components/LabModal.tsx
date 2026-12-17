@@ -1,40 +1,43 @@
 'use client';
 
-import {useState} from 'react';
+import { useRef, useState } from 'react';
 
 interface LabModalProps {
-  patient: {id: string; fullName: string; age: number; sex: string};
+  patient: { id: string; fullName: string; age: number; sex: string };
   referralId?: string | null;
   mode: 'glucose' | 'organ';
   onClose: () => void;
-  onSaved: (res: {glucoseClassification?: {label?: string}; routingOutcome?: {reason?: string}}) => void;
+  onSaved: (res: { glucoseClassification?: { label?: string }; routingOutcome?: { reason?: string } }) => void;
 }
 
-export function LabModal({patient,referralId,mode,onClose,onSaved}: LabModalProps){
-  const [fbs,setFbs] = useState('');
-  const [ppbs,setPpbs] = useState('');
-  const [hba1c,setHba1c] = useState('');
-  const [sbp,setSbp] = useState('');
-  const [dbp,setDbp] = useState('');
-  const [creatinine,setCreatinine] = useState('');
-  const [egfr,setEgfr] = useState('');
-  const [urineAlb,setUrineAlb] = useState<'none' | 'neg' | 'pos'>('none');
-  const [lipidDone,setLipidDone] = useState(false);
-  const [ecgDone,setEcgDone] = useState(false);
-  const [eyeDone,setEyeDone] = useState(false);
-  const [footDone,setFootDone] = useState(false);
-  const [notes,setNotes] = useState('');
-  const [err,setErr] = useState('');
-  const [saving,setSaving] = useState(false);
+export function LabModal({ patient, referralId, mode, onClose, onSaved }: LabModalProps) {
+  const [fbs, setFbs] = useState('');
+  const [ppbs, setPpbs] = useState('');
+  const [hba1c, setHba1c] = useState('');
+  const [sbp, setSbp] = useState('');
+  const [dbp, setDbp] = useState('');
+  const [creatinine, setCreatinine] = useState('');
+  const [egfr, setEgfr] = useState('');
+  const [urineAlb, setUrineAlb] = useState<'none' | 'neg' | 'pos'>('none');
+  const [lipidDone, setLipidDone] = useState(false);
+  const [ecgDone, setEcgDone] = useState(false);
+  const [eyeDone, setEyeDone] = useState(false);
+  const [footDone, setFootDone] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
-  async function saveLab(e: React.FormEvent){
+  async function saveLab(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setErr('');
     setSaving(true);
     try {
-      const res = await fetch('/api/labs',{
+      const res = await fetch('/api/labs', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           patientId: patient.id,
           referralId: referralId ?? null,
@@ -54,13 +57,15 @@ export function LabModal({patient,referralId,mode,onClose,onSaved}: LabModalProp
         }),
       });
       const data = await res.json();
-      setSaving(false);
-      if(!res.ok){
+      if (!res.ok) {
+        submittingRef.current = false;
+        setSaving(false);
         setErr(data.error || 'Could not save lab result');
         return;
       }
       onSaved(data);
     } catch {
+      submittingRef.current = false;
       setSaving(false);
       setErr('Request failed');
     }
@@ -78,7 +83,12 @@ export function LabModal({patient,referralId,mode,onClose,onSaved}: LabModalProp
               {patient.fullName} ({patient.age}y {patient.sex})
             </div>
           </div>
-          <button type="button" onClick={onClose} className="border px-2 py-1 rounded text-xs">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="border px-2 py-1 rounded text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+          >
             Close
           </button>
         </div>
@@ -156,8 +166,19 @@ export function LabModal({patient,referralId,mode,onClose,onSaved}: LabModalProp
           </div>
 
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="border px-3 py-1.5 rounded">Cancel</button>
-            <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-1.5 rounded">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="border px-3 py-1.5 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="bg-blue-600 text-white px-4 py-1.5 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               {saving ? 'Saving...' : 'Save Lab'}
             </button>
           </div>

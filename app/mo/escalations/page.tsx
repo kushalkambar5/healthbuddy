@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {Navbar} from '@/components/Navbar';
+import { Navbar } from '@/components/Navbar';
 
 interface EscalationRow {
   visitId: string;
@@ -23,16 +23,24 @@ interface EscalationRow {
   additionalDetails: string | null;
 }
 
-export default function MoEscalationsPage(){
-  const [rows,setRows] = useState<EscalationRow[]>([]);
-  const [loading,setLoading] = useState(true);
+export default function MoEscalationsPage() {
+  const [rows, setRows] = useState<EscalationRow[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     fetch('/api/queues/followup')
       .then((r) => r.json())
-      .then((d) => setRows(d.mo_escalations ?? []))
-      .finally(() => setLoading(false));
-  },[]);
+      .then((d) => {
+        if (active) setRows(d.mo_escalations ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>
@@ -78,7 +86,7 @@ export default function MoEscalationsPage(){
                       <a href={`tel:${e.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
                         Call
                       </a>
-                      <Link href={`/mo/patients/${e.patientId}`} className="bg-blue-600 text-white px-3 py-1 rounded text-xs">
+                      <Link href={`/mo/patients/${e.patientId}?from=escalations`} className="bg-blue-600 text-white px-3 py-1 rounded text-xs">
                         Review
                       </Link>
                     </div>

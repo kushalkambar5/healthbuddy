@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
-import {LabModal} from '@/components/LabModal';
+import { useEffect, useState } from 'react';
+import { LabModal } from '@/components/LabModal';
+import { Navbar } from '@/components/Navbar';
 
 interface PendingStage2Row {
   patientId: string;
@@ -11,8 +11,8 @@ interface PendingStage2Row {
   sex: string;
   phoneNo: string;
   villageName: string;
-  latestScreening: {finalSbp: number; finalDbp: number; rbsMgDl: number} | null;
-  openReferral: {id: string; referralCode: string; urgencyTier: number; status: string} | null;
+  latestScreening: { finalSbp: number; finalDbp: number; rbsMgDl: number } | null;
+  openReferral: { id: string; referralCode: string; urgencyTier: number; status: string } | null;
 }
 
 interface PreventiveRow {
@@ -22,21 +22,21 @@ interface PreventiveRow {
   sex: string;
   phoneNo: string;
   villageName: string;
-  latestScreening: {finalSbp: number; finalDbp: number; rbsMgDl: number} | null;
-  latestLab: {glucoseClassification?: {label: string}} | null;
+  latestScreening: { finalSbp: number; finalDbp: number; rbsMgDl: number } | null;
+  latestLab: { glucoseClassification?: { label: string } } | null;
 }
 
-export default function AamStage2GlucosePage(){
-  const [pending,setPending] = useState<PendingStage2Row[]>([]);
-  const [tier5,setTier5] = useState<PreventiveRow[]>([]);
-  const [loading,setLoading] = useState(true);
-  const [msg,setMsg] = useState('');
-  const [selected,setSelected] = useState<{
-    patient: {id: string; fullName: string; age: number; sex: string};
+export default function AamStage2GlucosePage() {
+  const [pending, setPending] = useState<PendingStage2Row[]>([]);
+  const [tier5, setTier5] = useState<PreventiveRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState('');
+  const [selected, setSelected] = useState<{
+    patient: { id: string; fullName: string; age: number; sex: string };
     referralId?: string | null;
   } | null>(null);
 
-  function loadData(){
+  function loadData() {
     setLoading(true);
     fetch('/api/labs')
       .then((r) => r.json())
@@ -48,8 +48,21 @@ export default function AamStage2GlucosePage(){
   }
 
   useEffect(() => {
-    loadData();
-  },[]);
+    let active = true;
+    fetch('/api/labs')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        setPending(d.pendingStage2 ?? []);
+        setTier5(d.preventiveTier5 ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>
@@ -96,7 +109,7 @@ export default function AamStage2GlucosePage(){
                         <button
                           type="button"
                           onClick={() => setSelected({
-                            patient: {id: p.patientId,fullName: p.fullName,age: p.age,sex: p.sex},
+                            patient: { id: p.patientId, fullName: p.fullName, age: p.age, sex: p.sex },
                             referralId: p.openReferral?.id ?? null,
                           })}
                           className="bg-blue-600 text-white px-3 py-1 rounded text-xs"

@@ -1,12 +1,12 @@
-import {NextResponse} from 'next/server';
-import {and,asc,desc,eq,sql} from 'drizzle-orm';
-import {db} from '@/db';
-import {cbacAssessments,facilities,patients,villages} from '@/db/schema';
-import {getCatchmentCondition,requireStaff} from '@/lib/auth/guard';
+import { NextResponse } from 'next/server';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { db } from '@/db';
+import { cbacAssessments, facilities, patients, villages } from '@/db/schema';
+import { getCatchmentCondition, requireStaff } from '@/lib/auth/guard';
 
-export async function GET(){
-  const auth = await requireStaff(['ASHA','ANM','MPW','CHO']);
-  if(!auth.ok) return auth.response;
+export async function GET() {
+  const auth = await requireStaff(['ASHA', 'ANM', 'MPW', 'CHO']);
+  if (!auth.ok) return auth.response;
 
   const rows = await db
     .select({
@@ -37,10 +37,10 @@ export async function GET(){
       assessedAt: cbacAssessments.assessedAt,
     })
     .from(cbacAssessments)
-    .innerJoin(patients,eq(cbacAssessments.patientId,patients.id))
-    .innerJoin(villages,eq(patients.villageId,villages.id))
-    .innerJoin(facilities,eq(patients.aamFacilityId,facilities.id))
-    .where(and(eq(cbacAssessments.screeningCompleted,false),getCatchmentCondition(auth.user)))
+    .innerJoin(patients, eq(cbacAssessments.patientId, patients.id))
+    .innerJoin(villages, eq(patients.villageId, villages.id))
+    .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
+    .where(and(eq(cbacAssessments.screeningCompleted, false), getCatchmentCondition(auth.user)))
     .orderBy(
       desc(cbacAssessments.partBRedFlag),
       desc(cbacAssessments.cbacScore),
@@ -52,12 +52,12 @@ export async function GET(){
       asc(cbacAssessments.assessedAt),
     );
 
-  const queue = rows.map((row,idx) => ({
+  const queue = rows.map((row, idx) => ({
     queuePosition: idx + 1,
     ...row,
     alcoholActivityCombined: row.alcoholScore + row.physicalActivityScore,
     riskBucket: row.isHighRisk ? 'HIGH' : 'LOWER',
   }));
 
-  return NextResponse.json({queue,total: queue.length});
+  return NextResponse.json({ queue, total: queue.length });
 }

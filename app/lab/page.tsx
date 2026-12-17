@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
-import {LabModal} from '@/components/LabModal';
+import { useEffect, useState } from 'react';
+import { LabModal } from '@/components/LabModal';
+import { Navbar } from '@/components/Navbar';
 
 interface PendingLab {
   patientId: string;
@@ -11,8 +11,8 @@ interface PendingLab {
   sex: string;
   phoneNo: string;
   villageName: string;
-  latestScreening: {finalSbp: number; finalDbp: number; rbsMgDl: number} | null;
-  openReferral: {id: string; referralCode: string; urgencyTier: number} | null;
+  latestScreening: { finalSbp: number; finalDbp: number; rbsMgDl: number } | null;
+  openReferral: { id: string; referralCode: string; urgencyTier: number } | null;
 }
 
 interface OrganItem {
@@ -22,7 +22,7 @@ interface OrganItem {
   sex: string;
   phoneNo: string;
   villageName: string;
-  surveillance: {kidneyDue: boolean; eyesDue: boolean; heartDue: boolean; footDue: boolean};
+  surveillance: { kidneyDue: boolean; eyesDue: boolean; heartDue: boolean; footDue: boolean };
 }
 
 interface RecentLab {
@@ -35,23 +35,23 @@ interface RecentLab {
   hba1cPct: string | null;
   serumCreatinineMgDl: string | null;
   testedAt: string;
-  glucoseClassification: {label: string};
+  glucoseClassification: { label: string };
 }
 
-export default function LabPage(){
-  const [tab,setTab] = useState<'stage2' | 'organ' | 'recent'>('stage2');
-  const [pending,setPending] = useState<PendingLab[]>([]);
-  const [organ,setOrgan] = useState<OrganItem[]>([]);
-  const [recent,setRecent] = useState<RecentLab[]>([]);
-  const [loading,setLoading] = useState(true);
-  const [msg,setMsg] = useState('');
-  const [sel,setSel] = useState<{
-    patient: {id: string; fullName: string; age: number; sex: string};
+export default function LabPage() {
+  const [tab, setTab] = useState<'stage2' | 'organ' | 'recent'>('stage2');
+  const [pending, setPending] = useState<PendingLab[]>([]);
+  const [organ, setOrgan] = useState<OrganItem[]>([]);
+  const [recent, setRecent] = useState<RecentLab[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState('');
+  const [sel, setSel] = useState<{
+    patient: { id: string; fullName: string; age: number; sex: string };
     referralId?: string | null;
     mode: 'glucose' | 'organ';
   } | null>(null);
 
-  function loadLabs(){
+  function loadLabs() {
     setLoading(true);
     fetch('/api/labs')
       .then((r) => r.json())
@@ -64,8 +64,22 @@ export default function LabPage(){
   }
 
   useEffect(() => {
-    loadLabs();
-  },[]);
+    let active = true;
+    fetch('/api/labs')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        setPending(d.pendingStage2 ?? []);
+        setOrgan(d.organWorkupPending ?? []);
+        setRecent(d.recentLabs ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>
@@ -117,7 +131,7 @@ export default function LabPage(){
                         <button
                           type="button"
                           onClick={() => setSel({
-                            patient: {id: p.patientId,fullName: p.fullName,age: p.age,sex: p.sex},
+                            patient: { id: p.patientId, fullName: p.fullName, age: p.age, sex: p.sex },
                             referralId: p.openReferral?.id ?? null,
                             mode: 'glucose',
                           })}
@@ -174,7 +188,7 @@ export default function LabPage(){
                           <button
                             type="button"
                             onClick={() => setSel({
-                              patient: {id: o.patientId,fullName: o.fullName,age: o.age,sex: o.sex},
+                              patient: { id: o.patientId, fullName: o.fullName, age: o.age, sex: o.sex },
                               mode: 'organ',
                             })}
                             className="bg-blue-600 text-white px-3 py-1 rounded text-xs"

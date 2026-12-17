@@ -1,29 +1,24 @@
-import {NextResponse} from 'next/server';
-import {and,eq} from 'drizzle-orm';
-import {db} from '@/db';
-import {cbacAssessments,facilities,initialScreenings,patients,referrals} from '@/db/schema';
-import {assertPatientAccess,requireStaff} from '@/lib/auth/guard';
-import {evaluateInitialScreening} from '@/lib/clinical/scoring';
-import {generateReferralCode} from '@/lib/helpers';
-import {createScreeningSchema} from '@/lib/schemas';
+import { NextResponse } from 'next/server';
+import { and, eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { cbacAssessments, facilities, initialScreenings, patients, referrals } from '@/db/schema';
+import { parseJsonBody } from '@/lib/api';
+import { assertPatientAccess, requireStaff } from '@/lib/auth/guard';
+import { evaluateInitialScreening } from '@/lib/clinical/scoring';
+import { generateReferralCode } from '@/lib/helpers';
+import { createScreeningSchema } from '@/lib/schemas';
 
-export async function POST(request: Request){
-  const auth = await requireStaff(['ANM','MPW','CHO']);
-  if(!auth.ok) return auth.response;
+export async function POST(request: Request) {
+  const auth = await requireStaff(['ANM', 'MPW', 'CHO']);
+  if (!auth.ok) return auth.response;
 
   try {
-    const body = await request.json();
-    const parsed = createScreeningSchema.safeParse(body);
-    if(!parsed.success){
-      return NextResponse.json(
-        {error: parsed.error.issues[0]?.message ?? 'Invalid screening measurements'},
-        {status: 400},
-      );
-    }
+    const parsed = await parseJsonBody(request, createScreeningSchema, 'Invalid screening values');
+    if (!parsed.ok) return parsed.response;
 
     const data = parsed.data;
-    const access = await assertPatientAccess(auth.user,data.patientId);
-    if(!access.ok) return access.response;
+    const access = await assertPatientAccess(auth.user, data.patientId);
+    if (!access.ok) return access.response;
 
     const pt = access.patient;
     const evalRes = evaluateInitialScreening({
@@ -40,9 +35,9 @@ export async function POST(request: Request){
       : pt.aamFacilityId;
 
     const [targetFacility] = await db
-      .select({id: facilities.id,name: facilities.name})
+      .select({ id: facilities.id, name: facilities.name })
       .from(facilities)
-      .where(eq(facilities.id,targetFacilityId))
+      .where(eq(facilities.id, targetFacilityId))
       .limit(1);
 
     const res = await db.transaction(async (tx) => {
@@ -66,24 +61,24 @@ export async function POST(request: Request){
 
       await tx
         .update(cbacAssessments)
-        .set({screeningCompleted: true,updatedAt: new Date()})
+        .set({ screeningCompleted: true, updatedAt: new Date() })
         .where(
           data.cbacAssessmentId
-            ? eq(cbacAssessments.id,data.cbacAssessmentId)
-            : and(eq(cbacAssessments.patientId,pt.id),eq(cbacAssessments.screeningCompleted,false)),
+            ? eq(cbacAssessments.id, data.cbacAssessmentId)
+            : and(eq(cbacAssessments.patientId, pt.id), eq(cbacAssessments.screeningCompleted, false)),
         );
 
-      // dont overwrite status if already in active care
-      if(pt.careStatus !== 'ACTIVE_CARE'){
+      // Keep ACTIVE_CARE patients on treatment instead of downgrading their careStatus
+      if (pt.careStatus !== 'ACTIVE_CARE') {
         await tx
           .update(patients)
-          .set({careStatus: evalRes.nextCareStatus,updatedAt: new Date()})
-          .where(eq(patients.id,pt.id));
+          .set({ careStatus: evalRes.nextCareStatus, updatedAt: new Date() })
+          .where(eq(patients.id, pt.id));
       }
 
       let referral: typeof referrals.$inferSelect | null = null;
-      if(evalRes.needsReferral && evalRes.urgencyTier !== null && evalRes.slaDueAt !== null){
-        const [insertedRef] = await tx
+      if (evalRes.needsReferral && evalRes.urgencyTier !== null && evalRes.slaDueAt !== null) {
+        [referral] = await tx
           .insert(referrals)
           .values({
             referralCode: generateReferralCode('HB-REF'),
@@ -99,20 +94,19 @@ export async function POST(request: Request){
             status: 'PENDING',
           })
           .returning();
-        referral = insertedRef;
       }
 
       return {
         screening: scr,
         clinicalOutcome: evalRes,
         referral,
-        targetFacilityName: targetFacility?.name ?? 'Assigned Health Facility',
+        targetFacilityName: targetFacility?.name ?? 'Health Facility',
       };
     });
 
-    return NextResponse.json(res,{status: 201});
-  } catch(err){
-    console.error('Create screening error:',err);
-    return NextResponse.json({error: 'Unable to save initial screening'},{status: 500});
+    return NextResponse.json(res, { status: 201 });
+  } catch (err) {
+    console.error('Create screening error:', err);
+    return NextResponse.json({ error: 'Could not save initial screening' }, { status: 500 });
   }
 }

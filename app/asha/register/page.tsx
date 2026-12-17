@@ -1,40 +1,37 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
-import {PART_B_SYMPTOMS} from '@/lib/clinical/scoring';
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Navbar } from '@/components/Navbar';
+import { PART_B_SYMPTOMS } from '@/lib/clinical/scoring';
 
 interface VillageOption {
   id: string;
   name: string;
 }
 
-export default function AshaRegisterPage(){
-  const [villages,setVillages] = useState<VillageOption[]>([]);
-  const [fullName,setFullName] = useState('');
-  const [dob,setDob] = useState('');
-  const [sex,setSex] = useState<'MALE' | 'FEMALE' | 'OTHER'>('FEMALE');
-  const [phoneNo,setPhoneNo] = useState('');
-  const [householdCode,setHouseholdCode] = useState('');
-  const [abhaId,setAbhaId] = useState('');
-  const [villageId,setVillageId] = useState('');
+export default function AshaRegisterPage() {
+  const router = useRouter();
+  const [villages, setVillages] = useState<VillageOption[]>([]);
+  const [fullName, setFullName] = useState('');
+  const [dob, setDob] = useState('');
+  const [sex, setSex] = useState<'MALE' | 'FEMALE' | 'OTHER'>('FEMALE');
+  const [phoneNo, setPhoneNo] = useState('');
+  const [householdCode, setHouseholdCode] = useState('');
+  const [abhaId, setAbhaId] = useState('');
+  const [villageId, setVillageId] = useState('');
 
-  const [tobaccoScore,setTobaccoScore] = useState<0 | 1 | 2>(0);
-  const [alcoholScore,setAlcoholScore] = useState<0 | 1>(0);
-  const [waistCm,setWaistCm] = useState('84');
-  const [physicalActivityScore,setPhysicalActivityScore] = useState<0 | 1>(0);
-  const [familyHistoryScore,setFamilyHistoryScore] = useState<0 | 2>(0);
-  const [partBChecked,setPartBChecked] = useState<string[]>([]);
-  const [partBNotes,setPartBNotes] = useState('');
+  const [tobaccoScore, setTobaccoScore] = useState<0 | 1 | 2>(0);
+  const [alcoholScore, setAlcoholScore] = useState<0 | 1>(0);
+  const [waistCm, setWaistCm] = useState('84');
+  const [physicalActivityScore, setPhysicalActivityScore] = useState<0 | 1>(0);
+  const [familyHistoryScore, setFamilyHistoryScore] = useState<0 | 2>(0);
+  const [partBChecked, setPartBChecked] = useState<string[]>([]);
+  const [partBNotes, setPartBNotes] = useState('');
 
-  const [err,setErr] = useState('');
-  const [saving,setSaving] = useState(false);
-  const [savedRes,setSavedRes] = useState<{
-    patientName: string;
-    cbacScore: number;
-    isHighRisk: boolean;
-    referralCode: string | null;
-  } | null>(null);
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     fetch('/api/catchment/meta')
@@ -42,28 +39,29 @@ export default function AshaRegisterPage(){
       .then((d) => {
         const list: VillageOption[] = d.villages ?? [];
         setVillages(list);
-        if(list.length > 0) setVillageId(list[0].id);
+        if (list.length > 0) setVillageId(list[0].id);
       })
       .catch(() => {});
-  },[]);
+  }, []);
 
-  function toggleSymptom(label: string){
-    setPartBChecked((prev) => (prev.includes(label) ? prev.filter((x) => x !== label) : [...prev,label]));
+  function toggleSymptom(label: string) {
+    setPartBChecked((prev) => (prev.includes(label) ? prev.filter((x) => x !== label) : [...prev, label]));
   }
 
-  async function handleSubmit(e: React.FormEvent){
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setErr('');
-    setSavedRes(null);
     setSaving(true);
 
     const hasRedFlag = partBChecked.length > 0;
-    const combinedNotes = [partBChecked.join('; '),partBNotes.trim()].filter(Boolean).join(' - ');
+    const combinedNotes = [partBChecked.join('; '), partBNotes.trim()].filter(Boolean).join(' - ');
 
     try {
-      const res = await fetch('/api/patients',{
+      const res = await fetch('/api/patients', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fullName: fullName.trim(),
           dob,
@@ -85,26 +83,16 @@ export default function AshaRegisterPage(){
         }),
       });
       const data = await res.json();
-      setSaving(false);
-      if(!res.ok){
+      if (!res.ok) {
+        submittingRef.current = false;
+        setSaving(false);
         setErr(data.error || 'Could not register patient');
         return;
       }
 
-      setSavedRes({
-        patientName: data.patient.fullName,
-        cbacScore: data.cbac?.cbacScore ?? 0,
-        isHighRisk: Boolean(data.cbac?.isHighRisk),
-        referralCode: data.referral?.referralCode ?? null,
-      });
-      setFullName('');
-      setDob('');
-      setPhoneNo('');
-      setHouseholdCode('');
-      setAbhaId('');
-      setPartBChecked([]);
-      setPartBNotes('');
+      router.replace('/asha/households');
     } catch {
+      submittingRef.current = false;
       setSaving(false);
       setErr('Request failed');
     }
@@ -117,18 +105,6 @@ export default function AshaRegisterPage(){
         <h1 className="text-xl font-bold">Register Patient &amp; Fill CBAC</h1>
 
         {err && <div className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{err}</div>}
-
-        {savedRes && (
-          <div className="p-4 bg-green-50 border border-green-300 text-green-900 text-sm rounded space-y-1">
-            <div className="font-bold">Registered: {savedRes.patientName}</div>
-            <div>
-              CBAC Score: {savedRes.cbacScore} ({savedRes.isHighRisk ? 'High Risk (>4)' : 'Lower Risk'})
-            </div>
-            {savedRes.referralCode && (
-              <div>Urgent PHC Referral Generated: {savedRes.referralCode}</div>
-            )}
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="bg-white border p-5 rounded space-y-5 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -229,7 +205,7 @@ export default function AshaRegisterPage(){
             />
           </div>
 
-          <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded">
+          <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded disabled:opacity-50 disabled:cursor-not-allowed">
             {saving ? 'Saving...' : 'Register & Save CBAC'}
           </button>
         </form>

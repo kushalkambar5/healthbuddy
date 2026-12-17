@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {Navbar} from '@/components/Navbar';
+import { Navbar } from '@/components/Navbar';
 
 interface VillageStat {
   villageId: string;
@@ -12,32 +12,38 @@ interface VillageStat {
   activeCareCount: number;
 }
 
-export default function AshaPage(){
-  const [stats,setStats] = useState<VillageStat[]>([]);
-  const [facilityName,setFacilityName] = useState('');
-  const [q1Count,setQ1Count] = useState(0);
-  const [taskCount,setTaskCount] = useState(0);
-  const [loading,setLoading] = useState(true);
+export default function AshaPage() {
+  const [stats, setStats] = useState<VillageStat[]>([]);
+  const [facilityName, setFacilityName] = useState('');
+  const [q1Count, setQ1Count] = useState(0);
+  const [taskCount, setTaskCount] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // fetch dashboard counts on load
+    let active = true;
     Promise.all([
       fetch('/api/catchment/meta').then((r) => r.json()),
       fetch('/api/queues/screening').then((r) => r.json()),
-      fetch('/api/dropout-tasks?status=OPEN').then((r) => (r.ok ? r.json() : {tasks: []})).catch(() => ({tasks: []})),
+      fetch('/api/dropout-tasks?status=OPEN').then((r) => (r.ok ? r.json() : { tasks: [] })).catch(() => ({ tasks: [] })),
     ])
-      .then(([meta,q1,tasks]) => {
+      .then(([meta, q1, tasks]) => {
+        if (!active) return;
         setStats(meta.villageStats ?? []);
         setFacilityName(meta.facility?.name ?? '');
         setQ1Count(q1.total ?? 0);
         setTaskCount((tasks.tasks ?? []).length);
       })
-      .finally(() => setLoading(false));
-  },[]);
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   let totalReg = 0;
   let totalActive = 0;
-  for(const v of stats){
+  for (const v of stats) {
     totalReg += v.registeredPeopleCount ?? 0;
     totalActive += v.activeCareCount ?? 0;
   }

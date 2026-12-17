@@ -1,6 +1,6 @@
-import Link from "next/link";
+import Link from 'next/link';
 
-export default function Home(){
+export default function Home() {
   return (
     <div>
       <nav className="bg-black text-white flex items-center gap-4 h-14 px-6 justify-between">

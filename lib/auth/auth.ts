@@ -1,11 +1,10 @@
-import type {NextAuthOptions} from 'next-auth';
+import type { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
-import {and,eq} from 'drizzle-orm';
-import {db} from '@/db';
-import {facilities,patients,staffUsers,staffVillageAssignments} from '@/db/schema';
-import type {AppRole,FacilityType} from '@/types/next-auth';
-export {getPortalPathForRole} from './roles';
+import { and, eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { facilities, patients, staffUsers, staffVillageAssignments } from '@/db/schema';
+import type { AppRole, FacilityType } from '@/types/next-auth';
 
 export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
@@ -21,16 +20,16 @@ export const authOptions: NextAuthOptions = {
       id: 'staff-credentials',
       name: 'Staff Sign-In',
       credentials: {
-        phoneNo: {label: 'Phone Number',type: 'text'},
-        password: {label: 'Password',type: 'password'},
-        demoMode: {label: 'Demo Quick Switch',type: 'text'},
+        phoneNo: { label: 'Phone Number', type: 'text' },
+        password: { label: 'Password', type: 'password' },
+        demoMode: { label: 'Demo Quick Switch', type: 'text' },
       },
-      async authorize(credentials){
+      async authorize(credentials) {
         const phoneNo = credentials?.phoneNo?.trim();
         const password = credentials?.password ?? '';
         const isDemo = credentials?.demoMode === 'true' && process.env.ENABLE_DEMO_LOGIN === 'true';
 
-        if(!phoneNo) return null;
+        if (!phoneNo) return null;
 
         const [staff] = await db
           .select({
@@ -46,22 +45,22 @@ export const authOptions: NextAuthOptions = {
             parentPhcId: facilities.parentPhcId,
           })
           .from(staffUsers)
-          .innerJoin(facilities,eq(staffUsers.facilityId,facilities.id))
-          .where(eq(staffUsers.phoneNo,phoneNo))
+          .innerJoin(facilities, eq(staffUsers.facilityId, facilities.id))
+          .where(eq(staffUsers.phoneNo, phoneNo))
           .limit(1);
 
-        if(!staff || !staff.isActive) return null;
+        if (!staff || !staff.isActive) return null;
 
-        if(!isDemo){
-          if(!password) return null;
-          const ok = await bcrypt.compare(password,staff.passwordHash);
-          if(!ok) return null;
+        if (!isDemo) {
+          if (!password) return null;
+          const ok = await bcrypt.compare(password, staff.passwordHash);
+          if (!ok) return null;
         }
 
         const vRows = await db
-          .select({villageId: staffVillageAssignments.villageId})
+          .select({ villageId: staffVillageAssignments.villageId })
           .from(staffVillageAssignments)
-          .where(eq(staffVillageAssignments.staffId,staff.id));
+          .where(eq(staffVillageAssignments.staffId, staff.id));
 
         return {
           id: staff.id,
@@ -82,21 +81,21 @@ export const authOptions: NextAuthOptions = {
       id: 'patient-credentials',
       name: 'Patient Sign-In',
       credentials: {
-        phoneNo: {label: 'Phone Number',type: 'text'},
-        dob: {label: 'Date of Birth',type: 'text'},
-        patientId: {label: 'Patient ID',type: 'text'},
+        phoneNo: { label: 'Phone Number', type: 'text' },
+        dob: { label: 'Date of Birth', type: 'text' },
+        patientId: { label: 'Patient ID', type: 'text' },
       },
-      async authorize(credentials){
+      async authorize(credentials) {
         const phoneNo = credentials?.phoneNo?.trim();
         const dob = credentials?.dob?.trim();
         const patientId = credentials?.patientId?.trim();
 
-        if(!phoneNo || !dob) return null;
+        if (!phoneNo || !dob) return null;
 
-        // shared phone nos can belong to multiple family members, so patientId narrows it down
+        // Families often share one phone, so patientId disambiguates household members
         const whereCond = patientId
-          ? and(eq(patients.id,patientId),eq(patients.phoneNo,phoneNo),eq(patients.dob,dob))
-          : and(eq(patients.phoneNo,phoneNo),eq(patients.dob,dob));
+          ? and(eq(patients.id, patientId), eq(patients.phoneNo, phoneNo), eq(patients.dob, dob))
+          : and(eq(patients.phoneNo, phoneNo), eq(patients.dob, dob));
 
         const matches = await db
           .select({
@@ -110,12 +109,11 @@ export const authOptions: NextAuthOptions = {
             facilityType: facilities.type,
           })
           .from(patients)
-          .innerJoin(facilities,eq(patients.aamFacilityId,facilities.id))
+          .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
           .where(whereCond)
           .limit(2);
 
-        // reject if ambiguous (e.g. twins or missing patientId)
-        if(matches.length !== 1) return null;
+        if (matches.length !== 1) return null;
 
         const pt = matches[0];
         return {
@@ -135,8 +133,8 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
-    async jwt({token,user}){
-      if(user){
+    async jwt({ token, user }) {
+      if (user) {
         token.id = user.id;
         token.name = user.name;
         token.userType = user.userType;
@@ -151,7 +149,7 @@ export const authOptions: NextAuthOptions = {
       }
       return token;
     },
-    async session({session,token}){
+    async session({ session, token }) {
       session.user = {
         id: token.id,
         name: token.name,
@@ -169,13 +167,3 @@ export const authOptions: NextAuthOptions = {
     },
   },
 };
-
-export async function fetchDemoAccounts(){
-  const res = await fetch('/api/auth/demo-accounts');
-  if(!res.ok) return null;
-  return res.json() as Promise<{
-    enabled: boolean;
-    staff: {id: string; fullName: string; role: string; phoneNo: string; facilityName: string}[];
-    patients: {id: string; fullName: string; phoneNo: string; dob: string; careStatus: string; villageName: string}[];
-  }>;
-}

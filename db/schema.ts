@@ -1,5 +1,17 @@
 import {
-  pgTable, uuid, varchar,text,timestamp,boolean,smallint, numeric,date,jsonb, index,uniqueIndex, primaryKey,
+  pgTable,
+  uuid,
+  varchar,
+  text,
+  timestamp,
+  boolean,
+  smallint,
+  numeric,
+  date,
+  jsonb,
+  index,
+  uniqueIndex,
+  primaryKey,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
@@ -17,8 +29,7 @@ export const facilities = pgTable('facilities', {
   ...timestamps,
 });
 
-export const villages = 
-pgTable('villages', {
+export const villages = pgTable('villages', {
   id: uuid('id').defaultRandom().primaryKey(),
   name: varchar('name', { length: 150 }).notNull(),
   taluka: varchar('taluka', { length: 100 }),
@@ -60,7 +71,6 @@ export const patients = pgTable('patients', {
   careStatus: varchar('care_status', {
     enum: ['UNSCREENED', 'NORMAL', 'PRE_DISEASE', 'SUSPECTED', 'ACTIVE_CARE', 'TRANSFERRED', 'DECEASED'],
   }).default('UNSCREENED').notNull(),
-
   hasHypertension: boolean('has_hypertension').default(false).notNull(),
   hasDiabetes: boolean('has_diabetes').default(false).notNull(),
   registeredBy: uuid('registered_by').references(() => staffUsers.id),
@@ -85,8 +95,8 @@ export const cbacAssessments = pgTable('cbac_assessments', {
   partBRedFlag: boolean('part_b_red_flag').default(false).notNull(),
   partBSymptomsNotes: text('part_b_symptoms_notes'),
   additionalDetails: text('additional_details'),
-  cbacScore: smallint('cbac_score').notNull(),      // calculate in code
-  isHighRisk: boolean('is_high_risk').notNull(),    // score > 4, calculate in code
+  cbacScore: smallint('cbac_score').notNull(),
+  isHighRisk: boolean('is_high_risk').notNull(), // score > 4
   screeningCompleted: boolean('screening_completed').default(false).notNull(),
   assessedAt: timestamp('assessed_at').defaultNow().notNull(),
   ...timestamps,
@@ -136,16 +146,10 @@ export const labConfirmations = pgTable('lab_confirmations', {
   facilityId: uuid('facility_id').notNull().references(() => facilities.id),
   fbsMgDl: smallint('fbs_mg_dl'),
   ppbsMgDl: smallint('ppbs_mg_dl'),
-
-  
   hba1cPct: numeric('hba1c_pct', { precision: 4, scale: 2 }),
-  
   confirmSbp: smallint('confirm_sbp'),
-  
   confirmDbp: smallint('confirm_dbp'),
-  
   serumCreatinineMgDl: numeric('serum_creatinine_mg_dl', { precision: 5, scale: 2 }),
-  
   egfr: numeric('egfr', { precision: 5, scale: 1 }),
   urineAlbuminPositive: boolean('urine_albumin_positive'),
   lipidProfileDone: boolean('lipid_profile_done').default(false).notNull(),
@@ -165,7 +169,6 @@ export const treatmentPlans = pgTable('treatment_plans', {
   facilityId: uuid('facility_id').notNull().references(() => facilities.id),
   diagnosisHtn: boolean('diagnosis_htn').default(false).notNull(),
   diagnosisDm: boolean('diagnosis_dm').default(false).notNull(),
-
   bpTargetSbp: smallint('bp_target_sbp').default(140).notNull(),
   bpTargetDbp: smallint('bp_target_dbp').default(90).notNull(),
   medications: jsonb('medications')
@@ -179,7 +182,6 @@ export const treatmentPlans = pgTable('treatment_plans', {
   startedAt: timestamp('started_at').defaultNow().notNull(),
   ...timestamps,
 }, (t) => [
-  // only one active plan per patienttss
   uniqueIndex('one_active_plan_per_patient').on(t.patientId).where(sql`${t.isActive} = true`),
 ]);
 
@@ -199,9 +201,6 @@ export const routineFollowupVisits = pgTable('routine_followup_visits', {
   }).notNull(),
   sideEffectsReported: boolean('side_effects_reported').default(false).notNull(),
   hasRedFlagSymptoms: boolean('has_red_flag_symptoms').default(false).notNull(),
-
-
-
   bpControlStatus: varchar('bp_control_status', {
     enum: ['CONTROLLED', 'UNCONTROLLED', 'CRITICAL_ALERT'],
   }),

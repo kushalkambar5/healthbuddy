@@ -1,24 +1,24 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {Navbar} from '@/components/Navbar';
+import { Navbar } from '@/components/Navbar';
 
-export default function AamPage(){
-  const [facilityName,setFacilityName] = useState('');
-  const [q1Count,setQ1Count] = useState(0);
-  const [stage2Count,setStage2Count] = useState(0);
-  const [tier5Count,setTier5Count] = useState(0);
-  const [dueCount,setDueCount] = useState(0);
-  const [day61Count,setDay61Count] = useState(0);
+export default function AamPage() {
+  const [facilityName, setFacilityName] = useState('');
+  const [q1Count, setQ1Count] = useState(0);
+  const [stage2Count, setStage2Count] = useState(0);
+  const [tier5Count, setTier5Count] = useState(0);
+  const [dueCount, setDueCount] = useState(0);
+  const [day61Count, setDay61Count] = useState(0);
 
   useEffect(() => {
     Promise.all([
       fetch('/api/catchment/meta').then((r) => r.json()),
       fetch('/api/queues/screening').then((r) => r.json()),
-      fetch('/api/labs').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{pendingStage2?: unknown[]; preventiveTier5?: unknown[]}>,
-      fetch('/api/queues/followup').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{upcoming_due?: unknown[]; overdue_61_90?: unknown[]}>,
-    ]).then(([meta,q1,labs,q3]) => {
+      fetch('/api/labs').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{ pendingStage2?: unknown[]; preventiveTier5?: unknown[] }>,
+      fetch('/api/queues/followup').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{ upcoming_due?: unknown[]; overdue_61_90?: unknown[] }>,
+    ]).then(([meta, q1, labs, q3]) => {
       setFacilityName(meta.facility?.name ?? 'AAM Facility');
       setQ1Count(q1.total ?? 0);
       setStage2Count((labs.pendingStage2 ?? []).length);
@@ -26,7 +26,7 @@ export default function AamPage(){
       setDueCount((q3.upcoming_due ?? []).length);
       setDay61Count((q3.overdue_61_90 ?? []).length);
     });
-  },[]);
+  }, []);
 
   return (
     <div>

@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
-import type {MedicationItem} from '@/lib/clinical/rules';
+import { useEffect, useState } from 'react';
+import { Navbar } from '@/components/Navbar';
+import type { MedicationItem } from '@/lib/clinical/rules';
 
 interface PatientMeData {
   patient: {
@@ -22,17 +22,17 @@ interface PatientMeData {
     nextFollowupDueDate: string;
   } | null;
   daysUntilNextVisit: number | null;
-  trendPoints: {ts: number; dateLabel: string; sbp: number | null; dbp: number | null; glucose: number | null}[];
+  trendPoints: { ts: number; dateLabel: string; sbp: number | null; dbp: number | null; glucose: number | null }[];
   contacts: {
-    aamFacility: {name: string; address: string | null} | null;
-    phcFacility: {name: string; address: string | null} | null;
-    assignedAsha: {fullName: string; phoneNo: string} | null;
+    aamFacility: { name: string; address: string | null } | null;
+    phcFacility: { name: string; address: string | null } | null;
+    assignedAsha: { fullName: string; phoneNo: string } | null;
   };
-  timeline: {id: string; type: string; date: string; summary: string}[];
+  timeline: { id: string; type: string; date: string; summary: string }[];
 }
 
-export default function PatientPage(){
-  const [data,setData] = useState<PatientMeData | null>(null);
+export default function PatientPage() {
+  const [data, setData] = useState<PatientMeData | null>(null);
 
   useEffect(() => {
     fetch('/api/patient/me')
@@ -41,9 +41,9 @@ export default function PatientPage(){
         setData(d);
       })
       .catch(() => {});
-  },[]);
+  }, []);
 
-  if(!data){
+  if (!data) {
     return (
       <div>
         <Navbar />
@@ -91,7 +91,7 @@ export default function PatientPage(){
                 </tr>
               </thead>
               <tbody>
-                {data.activePlan.medications.map((m,i) => (
+                {data.activePlan.medications.map((m, i) => (
                   <tr key={i} className="border-b last:border-0">
                     <td className="p-2 font-medium">{m.drug}</td>
                     <td className="p-2">{m.dose}</td>
@@ -105,7 +105,6 @@ export default function PatientPage(){
           )}
         </div>
 
-        {/* simple table insted of chart */}
         <div className="bg-white border p-4 rounded space-y-2">
           <h2 className="font-bold">Past Readings</h2>
           <table className="w-full text-left text-xs">
@@ -117,7 +116,7 @@ export default function PatientPage(){
               </tr>
             </thead>
             <tbody>
-              {data.trendPoints.map((p,i) => (
+              {data.trendPoints.map((p, i) => (
                 <tr key={i} className="border-b last:border-0">
                   <td className="p-2">{p.dateLabel}</td>
                   <td className="p-2">{p.sbp && p.dbp ? `${p.sbp}/${p.dbp}` : '-'}</td>
@@ -152,7 +151,7 @@ export default function PatientPage(){
           <div className="space-y-1.5 text-xs">
             {data.timeline.map((t) => (
               <div key={t.id} className="border-b pb-1 last:border-0">
-                <span className="font-medium">{t.type}</span> ({t.date.slice(0,10)}): {t.summary}
+                <span className="font-medium">{t.type}</span> ({t.date.slice(0, 10)}): {t.summary}
               </div>
             ))}
           </div>

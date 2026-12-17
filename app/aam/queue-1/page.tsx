@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {Navbar} from '@/components/Navbar';
+import { Navbar } from '@/components/Navbar';
 
 interface Q1Row {
   queuePosition: number;
@@ -19,16 +19,24 @@ interface Q1Row {
   partBSymptomsNotes: string | null;
 }
 
-export default function AamQueue1Page(){
-  const [queue,setQueue] = useState<Q1Row[]>([]);
-  const [loading,setLoading] = useState(true);
+export default function AamQueue1Page() {
+  const [queue, setQueue] = useState<Q1Row[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     fetch('/api/queues/screening')
       .then((r) => r.json())
-      .then((d) => setQueue(d.queue ?? []))
-      .finally(() => setLoading(false));
-  },[]);
+      .then((d) => {
+        if (active) setQueue(d.queue ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>

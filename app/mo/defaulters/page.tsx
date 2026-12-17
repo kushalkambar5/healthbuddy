@@ -1,9 +1,9 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import {Navbar} from '@/components/Navbar';
-import {DROPOUT_REASONS} from '@/lib/clinical/rules';
+import { DropoutResolveForm } from '@/components/DropoutResolveForm';
+import { Navbar } from '@/components/Navbar';
 
 interface DashboardData {
   kpis: {
@@ -15,9 +15,9 @@ interface DashboardData {
     overdueOrganChecksCount: number;
     openDropoutsTotal: number;
   };
-  reasonBreakdown: {code: string; label: string; count: number}[];
-  stockoutAlerts: {id: string; patientName: string; villageName: string; aamFacilityName: string; notes: string | null}[];
-  villageBreakdown: {villageId: string; villageName: string; aamFacilityName: string; registered: number; activeCare: number; bpControlPct: number}[];
+  reasonBreakdown: { code: string; label: string; count: number }[];
+  stockoutAlerts: { id: string; patientName: string; villageName: string; aamFacilityName: string; notes: string | null }[];
+  villageBreakdown: { villageId: string; villageName: string; aamFacilityName: string; registered: number; activeCare: number; bpControlPct: number }[];
 }
 
 interface DefaulterTask {
@@ -30,19 +30,19 @@ interface DefaulterTask {
   daysOverdue: number;
 }
 
-export default function MoDefaultersPage(){
-  const [ana,setAna] = useState<DashboardData | null>(null);
-  const [defaulters,setDefaulters] = useState<DefaulterTask[]>([]);
-  const [msg,setMsg] = useState('');
-  const [openId,setOpenId] = useState<string | null>(null);
-  const [reasonCode,setReasonCode] = useState<string>(DROPOUT_REASONS[0].code);
-  const [notes,setNotes] = useState('');
+export default function MoDefaultersPage() {
+  const [ana, setAna] = useState<DashboardData | null>(null);
+  const [defaulters, setDefaulters] = useState<DefaulterTask[]>([]);
+  const [msg, setMsg] = useState('');
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
 
-  function loadAll(){
+  function loadAll() {
     Promise.all([
       fetch('/api/analytics/mo-dashboard').then((r) => r.json()),
       fetch('/api/queues/followup').then((r) => r.json()),
-    ]).then(([d,q3]) => {
+    ]).then(([d, q3]) => {
       setAna(d);
       setDefaulters(q3.defaulter_90_plus ?? []);
     });
@@ -50,29 +50,32 @@ export default function MoDefaultersPage(){
 
   useEffect(() => {
     loadAll();
-  },[]);
+  }, []);
 
-  async function syncNow(){
+  async function syncNow() {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    setSyncing(true);
     setMsg('');
-    const res = await fetch('/api/system/sync-overdue',{method: 'POST',headers: {'Content-Type': 'application/json'},body: '{}'});
-    if(res.ok){
-      const d = await res.json();
-      setMsg(`Synced: ${d.summary?.referralsMarkedOverdue ?? 0} refs overdue, ${d.summary?.day90TasksActive ?? 0} 90d+ tasks`);
-      loadAll();
-    }
-  }
-
-  async function resolveTask(taskId: string,status: 'RE_ENGAGED' | 'CLOSED'){
-    const res = await fetch(`/api/dropout-tasks/${taskId}`,{
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({reasonCode,outreachNotes: notes.trim() || null,status}),
-    });
-    if(res.ok){
-      setOpenId(null);
-      setNotes('');
-      setMsg('Defaulter task updated');
-      loadAll();
+    try {
+      const res = await fetch('/api/system/sync-overdue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setMsg(`Synced: ${d.summary?.referralsMarkedOverdue ?? 0} refs overdue, ${d.summary?.day90TasksActive ?? 0} 90d+ tasks`);
+        loadAll();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        setMsg(d.error || 'Failed to sync overdue tasks');
+      }
+    } catch {
+      setMsg('Failed to sync overdue tasks');
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
     }
   }
 
@@ -83,8 +86,8 @@ export default function MoDefaultersPage(){
         <div className="flex flex-wrap justify-between items-center gap-2">
           <h1 className="text-xl font-bold">MO Defaulters &amp; District Analytics</h1>
           <div className="flex gap-2">
-            <button type="button" onClick={syncNow} className="bg-blue-600 text-white px-3 py-1.5 rounded text-xs">
-              Sync Overdue Tasks
+            <button type="button" onClick={syncNow} disabled={syncing} className="bg-blue-600 text-white px-3 py-1.5 rounded text-xs disabled:opacity-50 disabled:cursor-not-allowed">
+              {syncing ? 'Syncing...' : 'Sync Overdue Tasks'}
             </button>
             <Link href="/mo" className="border bg-white px-3 py-1.5 rounded text-xs">Back to Queue 2</Link>
           </div>
@@ -190,25 +193,23 @@ export default function MoDefaultersPage(){
                 </div>
                 <div className="flex gap-2">
                   <a href={`tel:${d.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">Call</a>
-                  <Link href={`/mo/patients/${d.patientId}`} className="border px-2.5 py-1 rounded text-xs">Chart</Link>
+                  <Link href={`/mo/patients/${d.patientId}?from=defaulters`} className="border px-2.5 py-1 rounded text-xs">Chart</Link>
                   <button type="button" onClick={() => setOpenId(openId === d.taskId ? null : d.taskId)} className="bg-blue-600 text-white px-2.5 py-1 rounded text-xs">
                     Resolve
                   </button>
                 </div>
               </div>
               {openId === d.taskId && (
-                <div className="border-t pt-2 space-y-2">
-                  <select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)} className="w-full border p-1.5 rounded">
-                    {DROPOUT_REASONS.map((r) => (
-                      <option key={r.code} value={r.code}>{r.label}</option>
-                    ))}
-                  </select>
-                  <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes" className="w-full border p-1.5 rounded" />
-                  <div className="flex gap-2">
-                    <button type="button" onClick={() => resolveTask(d.taskId,'RE_ENGAGED')} className="bg-blue-600 text-white px-3 py-1 rounded text-xs">Re-engaged</button>
-                    <button type="button" onClick={() => resolveTask(d.taskId,'CLOSED')} className="border px-3 py-1 rounded text-xs">Close</button>
-                  </div>
-                </div>
+                <DropoutResolveForm
+                  taskId={d.taskId}
+                  successMessage="Defaulter task updated"
+                  onResolved={(message) => {
+                    setOpenId(null);
+                    setMsg(message);
+                    loadAll();
+                  }}
+                  onError={setMsg}
+                />
               )}
             </div>
           ))}

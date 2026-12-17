@@ -1,14 +1,15 @@
-import {NextResponse} from 'next/server';
-import {desc,eq,inArray} from 'drizzle-orm';
-import {db} from '@/db';
-import {dropoutTasks,facilities,labConfirmations,patients,routineFollowupVisits,villages} from '@/db/schema';
-import {getCatchmentCondition,requireStaff} from '@/lib/auth/guard';
-import {DROPOUT_REASONS,evaluateAnnualSurveillance} from '@/lib/clinical/rules';
-import {syncOverdueAndDropouts} from '@/lib/syncOverdue';
+import { NextResponse } from 'next/server';
+import { desc, eq, inArray } from 'drizzle-orm';
+import { db } from '@/db';
+import { dropoutTasks, facilities, labConfirmations, patients, routineFollowupVisits, villages } from '@/db/schema';
+import { getCatchmentCondition, requireStaff } from '@/lib/auth/guard';
+import { DROPOUT_REASONS, evaluateAnnualSurveillance } from '@/lib/clinical/rules';
+import { groupByKey, indexFirstBy } from '@/lib/helpers';
+import { syncOverdueAndDropouts } from '@/lib/syncOverdue';
 
-export async function GET(){
-  const auth = await requireStaff(['MO','CHO']);
-  if(!auth.ok) return auth.response;
+export async function GET() {
+  const auth = await requireStaff(['MO', 'CHO']);
+  if (!auth.ok) return auth.response;
 
   await syncOverdueAndDropouts();
 
@@ -24,12 +25,12 @@ export async function GET(){
       hasDiabetes: patients.hasDiabetes,
     })
     .from(patients)
-    .innerJoin(villages,eq(patients.villageId,villages.id))
-    .innerJoin(facilities,eq(patients.aamFacilityId,facilities.id))
+    .innerJoin(villages, eq(patients.villageId, villages.id))
+    .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
     .where(getCatchmentCondition(auth.user));
 
   const pIds = catchmentPts.map((p) => p.id);
-  if(pIds.length === 0){
+  if (pIds.length === 0) {
     return NextResponse.json({
       kpis: {
         totalRegistered: 0,
@@ -46,23 +47,14 @@ export async function GET(){
     });
   }
 
-  const [allVisits,allTasks,allLabs] = await Promise.all([
-    db.select().from(routineFollowupVisits).where(inArray(routineFollowupVisits.patientId,pIds)).orderBy(desc(routineFollowupVisits.visitedAt)),
-    db.select().from(dropoutTasks).where(inArray(dropoutTasks.patientId,pIds)).orderBy(desc(dropoutTasks.createdAt)),
-    db.select().from(labConfirmations).where(inArray(labConfirmations.patientId,pIds)).orderBy(desc(labConfirmations.testedAt)),
+  const [allVisits, allTasks, allLabs] = await Promise.all([
+    db.select().from(routineFollowupVisits).where(inArray(routineFollowupVisits.patientId, pIds)).orderBy(desc(routineFollowupVisits.visitedAt)),
+    db.select().from(dropoutTasks).where(inArray(dropoutTasks.patientId, pIds)).orderBy(desc(dropoutTasks.createdAt)),
+    db.select().from(labConfirmations).where(inArray(labConfirmations.patientId, pIds)).orderBy(desc(labConfirmations.testedAt)),
   ]);
 
-  const latestVisitMap = new Map<string,typeof routineFollowupVisits.$inferSelect>();
-  for(const v of allVisits){
-    if(!latestVisitMap.has(v.patientId)) latestVisitMap.set(v.patientId,v);
-  }
-
-  const labsMap = new Map<string,(typeof labConfirmations.$inferSelect)[]>();
-  for(const l of allLabs){
-    const arr = labsMap.get(l.patientId) ?? [];
-    arr.push(l);
-    labsMap.set(l.patientId,arr);
-  }
+  const latestVisitMap = indexFirstBy(allVisits, (v) => v.patientId);
+  const labsMap = groupByKey(allLabs, (l) => l.patientId);
 
   const totalRegistered = catchmentPts.length;
   const screenedCount = catchmentPts.filter((p) => p.careStatus !== 'UNSCREENED').length;
@@ -77,15 +69,15 @@ export async function GET(){
   const glucoseControlRatePct = dmEligible.length > 0 ? Math.round((dmControlled / dmEligible.length) * 100) : 0;
 
   let overdueOrganChecksCount = 0;
-  for(const p of activePts){
+  for (const p of activePts) {
     const surv = evaluateAnnualSurveillance(labsMap.get(p.id) ?? []);
-    if(surv.anyDue) overdueOrganChecksCount++;
+    if (surv.anyDue) overdueOrganChecksCount++;
   }
 
-  const reasonCounts = new Map<string,number>();
-  for(const t of allTasks){
-    if(t.reasonCode){
-      reasonCounts.set(t.reasonCode,(reasonCounts.get(t.reasonCode) ?? 0) + 1);
+  const reasonCounts = new Map<string, number>();
+  for (const t of allTasks) {
+    if (t.reasonCode) {
+      reasonCounts.set(t.reasonCode, (reasonCounts.get(t.reasonCode) ?? 0) + 1);
     }
   }
   const reasonBreakdown = DROPOUT_REASONS.map((r) => ({
@@ -94,7 +86,7 @@ export async function GET(){
     count: reasonCounts.get(r.code) ?? 0,
   }));
 
-  const ptMap = new Map(catchmentPts.map((p) => [p.id,p]));
+  const ptMap = new Map(catchmentPts.map((p) => [p.id, p]));
   const stockoutAlerts = allTasks
     .filter((t) => t.reasonCode === 'MEDICINE_STOCKOUT')
     .map((t) => {
@@ -109,7 +101,7 @@ export async function GET(){
       };
     });
 
-  const villageGroups = new Map<string,{
+  const villageGroups = new Map<string, {
     villageId: string;
     villageName: string;
     aamFacilityName: string;
@@ -119,7 +111,7 @@ export async function GET(){
     bpTotal: number;
   }>();
 
-  for(const p of catchmentPts){
+  for (const p of catchmentPts) {
     const g = villageGroups.get(p.villageId) ?? {
       villageId: p.villageId,
       villageName: p.villageName,
@@ -130,15 +122,15 @@ export async function GET(){
       bpTotal: 0,
     };
     g.registered++;
-    if(p.careStatus === 'ACTIVE_CARE'){
+    if (p.careStatus === 'ACTIVE_CARE') {
       g.activeCare++;
       const lv = latestVisitMap.get(p.id);
-      if(lv){
+      if (lv) {
         g.bpTotal++;
-        if(lv.bpControlStatus === 'CONTROLLED') g.bpControlled++;
+        if (lv.bpControlStatus === 'CONTROLLED') g.bpControlled++;
       }
     }
-    villageGroups.set(p.villageId,g);
+    villageGroups.set(p.villageId, g);
   }
 
   const openTasks = allTasks.filter((t) => t.status === 'OPEN');

@@ -1,9 +1,9 @@
 'use client';
 
-import {Suspense,useEffect,useState} from 'react';
-import {signIn} from 'next-auth/react';
-import {useRouter,useSearchParams} from 'next/navigation';
-import {getPortalPathForRole} from '@/lib/auth/roles';
+import { Suspense, useEffect, useState } from 'react';
+import { signIn } from 'next-auth/react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { getPortalPathForRole } from '@/lib/auth/roles';
 
 interface Member {
   id: string;
@@ -15,50 +15,49 @@ interface Member {
   aamName: string;
 }
 
-function LoginForm(){
+function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [tab,setTab] = useState<'staff' | 'patient'>(
+  const [tab, setTab] = useState<'staff' | 'patient'>(
     searchParams.get('tab') === 'patient' ? 'patient' : 'staff',
   );
 
-  const [staffPhone,setStaffPhone] = useState('');
-  const [staffPass,setStaffPass] = useState('');
-  const [ptPhone,setPtPhone] = useState('');
-  const [ptDob,setPtDob] = useState('');
-  const [members,setMembers] = useState<Member[]>([]);
-  const [err,setErr] = useState('');
-  const [loading,setLoading] = useState(false);
+  const [staffPhone, setStaffPhone] = useState('');
+  const [staffPass, setStaffPass] = useState('');
+  const [ptPhone, setPtPhone] = useState('');
+  const [ptDob, setPtDob] = useState('');
+  const [members, setMembers] = useState<Member[]>([]);
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const [demoStaff,setDemoStaff] = useState<{id: string; fullName: string; role: string; phoneNo: string; facilityName: string}[]>([]);
-  const [demoPatients,setDemoPatients] = useState<{id: string; fullName: string; phoneNo: string; dob: string; careStatus: string; villageName: string}[]>([]);
-  const [demoOn,setDemoOn] = useState(false);
+  const [demoStaff, setDemoStaff] = useState<{ id: string; fullName: string; role: string; phoneNo: string; facilityName: string }[]>([]);
+  const [demoPatients, setDemoPatients] = useState<{ id: string; fullName: string; phoneNo: string; dob: string; careStatus: string; villageName: string }[]>([]);
+  const [demoOn, setDemoOn] = useState(false);
 
   useEffect(() => {
-    // load demo accounts if demo login is enabled in env
     fetch('/api/auth/demo-accounts')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if(d?.enabled){
+        if (d?.enabled) {
           setDemoOn(true);
           setDemoStaff(d.staff ?? []);
           setDemoPatients(d.patients ?? []);
         }
       })
       .catch(() => {});
-  },[]);
+  }, []);
 
-  async function doStaffLogin(e: React.FormEvent){
+  async function doStaffLogin(e: React.FormEvent) {
     e.preventDefault();
     setErr('');
     setLoading(true);
-    const res = await signIn('staff-credentials',{
+    const res = await signIn('staff-credentials', {
       phoneNo: staffPhone.trim(),
       password: staffPass,
       redirect: false,
     });
     setLoading(false);
-    if(!res?.ok){
+    if (!res?.ok) {
       setErr('Wrong phone or password');
       return;
     }
@@ -68,16 +67,16 @@ function LoginForm(){
     router.refresh();
   }
 
-  async function quickStaffLogin(phoneNo: string,role: string){
+  async function quickStaffLogin(phoneNo: string, role: string) {
     setErr('');
     setLoading(true);
-    const res = await signIn('staff-credentials',{
+    const res = await signIn('staff-credentials', {
       phoneNo,
       demoMode: 'true',
       redirect: false,
     });
     setLoading(false);
-    if(!res?.ok){
+    if (!res?.ok) {
       setErr('Demo login failed');
       return;
     }
@@ -85,17 +84,17 @@ function LoginForm(){
     router.refresh();
   }
 
-  async function doPatientSignIn(phoneNo: string,dob: string,patientId: string){
+  async function doPatientSignIn(phoneNo: string, dob: string, patientId: string) {
     setErr('');
     setLoading(true);
-    const res = await signIn('patient-credentials',{
+    const res = await signIn('patient-credentials', {
       phoneNo,
       dob,
       patientId,
       redirect: false,
     });
     setLoading(false);
-    if(!res?.ok){
+    if (!res?.ok) {
       setErr('Could not sign in as patient');
       return;
     }
@@ -103,15 +102,15 @@ function LoginForm(){
     router.refresh();
   }
 
-  async function doPatientLookup(e: React.FormEvent){
+  async function doPatientLookup(e: React.FormEvent) {
     e.preventDefault();
     setErr('');
     setMembers([]);
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/patient-lookup',{
+      const res = await fetch('/api/auth/patient-lookup', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phoneNo: ptPhone.trim(),
           dob: ptDob || undefined,
@@ -119,16 +118,15 @@ function LoginForm(){
       });
       const data = await res.json();
       setLoading(false);
-      if(!res.ok){
+      if (!res.ok) {
         setErr(data.error || 'Patient not found');
         return;
       }
       const matched: Member[] = data.matched ?? [];
-      if(matched.length === 1 && !data.isSharedPhone){
-        await doPatientSignIn(ptPhone.trim(),matched[0].dob,matched[0].id);
+      if (matched.length === 1 && !data.isSharedPhone) {
+        await doPatientSignIn(ptPhone.trim(), matched[0].dob, matched[0].id);
         return;
       }
-      // shared phone nos show a picker list
       setMembers(data.householdMembers ?? matched);
     } catch {
       setLoading(false);
@@ -228,7 +226,7 @@ function LoginForm(){
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => doPatientSignIn(ptPhone.trim(),m.dob,m.id)}
+                    onClick={() => doPatientSignIn(ptPhone.trim(), m.dob, m.id)}
                     className="w-full text-left border p-2 rounded hover:bg-slate-50"
                   >
                     <div className="font-medium">{m.fullName}</div>
@@ -252,7 +250,7 @@ function LoginForm(){
                 key={s.id}
                 type="button"
                 disabled={loading}
-                onClick={() => quickStaffLogin(s.phoneNo,s.role)}
+                onClick={() => quickStaffLogin(s.phoneNo, s.role)}
                 className="text-xs border px-2.5 py-1 rounded bg-slate-50 hover:bg-slate-100"
               >
                 {s.role}: {s.fullName.split(' ')[0]}
@@ -265,7 +263,7 @@ function LoginForm(){
                 key={p.id}
                 type="button"
                 disabled={loading}
-                onClick={() => doPatientSignIn(p.phoneNo,p.dob,p.id)}
+                onClick={() => doPatientSignIn(p.phoneNo, p.dob, p.id)}
                 className="text-xs border px-2.5 py-1 rounded bg-slate-50 hover:bg-slate-100"
               >
                 Patient: {p.fullName}
@@ -278,7 +276,7 @@ function LoginForm(){
   );
 }
 
-export default function LoginPage(){
+export default function LoginPage() {
   return (
     <Suspense fallback={<div className="p-6 text-sm">Loading login...</div>}>
       <LoginForm />

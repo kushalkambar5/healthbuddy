@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {Navbar} from '@/components/Navbar';
+import { Navbar } from '@/components/Navbar';
 
 interface Queue2Row {
   referralId: string;
@@ -18,24 +18,31 @@ interface Queue2Row {
   reason: string;
   slaDueAt: string;
   status: string;
-  latestScreening: {finalSbp: number; finalDbp: number; rbsMgDl: number} | null;
-  latestLab: {fbsMgDl: number | null; ppbsMgDl: number | null; hba1cPct: string | null} | null;
+  latestScreening: { finalSbp: number; finalDbp: number; rbsMgDl: number } | null;
+  latestLab: { fbsMgDl: number | null; ppbsMgDl: number | null; hba1cPct: string | null } | null;
 }
 
-export default function MoPage(){
-  const [queue,setQueue] = useState<Queue2Row[]>([]);
-  const [counts,setCounts] = useState({tier1: 0,tier2: 0,tier3: 0,tier4: 0,tier5: 0});
-  const [loading,setLoading] = useState(true);
+export default function MoPage() {
+  const [queue, setQueue] = useState<Queue2Row[]>([]);
+  const [counts, setCounts] = useState({ tier1: 0, tier2: 0, tier3: 0, tier4: 0, tier5: 0 });
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
     fetch('/api/queues/diagnosis')
       .then((r) => r.json())
       .then((d) => {
+        if (!active) return;
         setQueue(d.queue ?? []);
-        if(d.counts) setCounts(d.counts);
+        if (d.counts) setCounts(d.counts);
       })
-      .finally(() => setLoading(false));
-  },[]);
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div>

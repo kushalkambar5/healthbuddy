@@ -1,46 +1,38 @@
 'use client';
 
 import Link from 'next/link';
-import {usePathname} from 'next/navigation';
-import {signOut,useSession} from 'next-auth/react';
+import { usePathname } from 'next/navigation';
+import { signOut, useSession } from 'next-auth/react';
 
-const NAV_BY_ROLE: Record<string,{href: string; label: string}[]> = {
+const AAM_LINKS = [
+  { href: '/aam', label: 'Home' },
+  { href: '/aam/queue-1', label: 'Queue 1' },
+  { href: '/aam/stage2-glucose', label: 'Stage-2' },
+  { href: '/aam/followups', label: 'Followups' },
+];
+
+const NAV_BY_ROLE: Record<string, { href: string; label: string }[]> = {
   ASHA: [
-    {href: '/asha',label: 'Home'},
-    {href: '/asha/register',label: 'Register'},
-    {href: '/asha/households',label: 'Households'},
-    {href: '/asha/tasks',label: 'Tasks'},
+    { href: '/asha', label: 'Home' },
+    { href: '/asha/register', label: 'Register' },
+    { href: '/asha/households', label: 'Households' },
+    { href: '/asha/tasks', label: 'Tasks' },
   ],
-  ANM: [
-    {href: '/aam',label: 'Home'},
-    {href: '/aam/queue-1',label: 'Queue 1'},
-    {href: '/aam/stage2-glucose',label: 'Stage-2'},
-    {href: '/aam/followups',label: 'Followups'},
-  ],
-  MPW: [
-    {href: '/aam',label: 'Home'},
-    {href: '/aam/queue-1',label: 'Queue 1'},
-    {href: '/aam/stage2-glucose',label: 'Stage-2'},
-    {href: '/aam/followups',label: 'Followups'},
-  ],
-  CHO: [
-    {href: '/aam',label: 'Home'},
-    {href: '/aam/queue-1',label: 'Queue 1'},
-    {href: '/aam/stage2-glucose',label: 'Stage-2'},
-    {href: '/aam/followups',label: 'Followups'},
-  ],
-  LAB_TECH: [{href: '/lab',label: 'Lab Desk'}],
+  ANM: AAM_LINKS,
+  MPW: AAM_LINKS,
+  CHO: AAM_LINKS,
+  LAB_TECH: [{ href: '/lab', label: 'Lab Desk' }],
   MO: [
-    {href: '/mo',label: 'Queue 2'},
-    {href: '/mo/escalations',label: 'Escalations'},
-    {href: '/mo/defaulters',label: 'Defaulters'},
+    { href: '/mo', label: 'Queue 2' },
+    { href: '/mo/escalations', label: 'Escalations' },
+    { href: '/mo/defaulters', label: 'Defaulters' },
   ],
-  PATIENT: [{href: '/patient',label: 'My Card'}],
+  PATIENT: [{ href: '/patient', label: 'My Card' }],
 };
 
-export function Navbar(){
+export function Navbar() {
   const pathname = usePathname();
-  const {data} = useSession();
+  const { data } = useSession();
   const user = data?.user;
   const links = user ? (NAV_BY_ROLE[user.role] ?? []) : [];
 
@@ -73,7 +65,7 @@ export function Navbar(){
           <button
             type="button"
             onClick={async () => {
-              await signOut({redirect: false});
+              await signOut({ redirect: false });
               window.location.href = '/';
             }}
             className="border px-2.5 py-1 rounded text-slate-700 hover:bg-slate-100"

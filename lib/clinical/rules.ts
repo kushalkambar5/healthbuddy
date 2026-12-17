@@ -1,6 +1,7 @@
-import {classifyBp,type UrgencyTier} from './scoring';
+import { addHours } from '@/lib/helpers';
+import { classifyBp, type UrgencyTier } from './scoring';
 
-export type MedicationItem = {drug: string; dose: string; freq: string};
+export type MedicationItem = { drug: string; dose: string; freq: string };
 
 export type Stage2GlucoseClassification =
   | 'NORMAL'
@@ -24,7 +25,7 @@ export function classifyStage2Glucose(input: {
   fbsMgDl?: number | null;
   ppbsMgDl?: number | null;
   hba1cPct?: number | null;
-}): Stage2GlucoseEvaluation{
+}): Stage2GlucoseEvaluation {
   const fbs = input.fbsMgDl ?? null;
   const ppbs = input.ppbsMgDl ?? null;
   const hba1c = input.hba1cPct ?? null;
@@ -32,7 +33,7 @@ export function classifyStage2Glucose(input: {
   const isHypoglycemia = (fbs !== null && fbs < 70) || (ppbs !== null && ppbs < 70);
   const isSevereHyperglycemia = (fbs !== null && fbs >= 300) || (ppbs !== null && ppbs >= 300);
 
-  if((fbs !== null && fbs >= 126) || (ppbs !== null && ppbs >= 200) || (hba1c !== null && hba1c >= 6.5)){
+  if ((fbs !== null && fbs >= 126) || (ppbs !== null && ppbs >= 200) || (hba1c !== null && hba1c >= 6.5)) {
     return {
       classification: 'DIABETES_RANGE',
       label: 'Diabetes Range (2023 NP-NCD / WHO)',
@@ -48,7 +49,7 @@ export function classifyStage2Glucose(input: {
   const fbsBorderline = fbs !== null && fbs >= 100 && fbs <= 109;
   const ppbsIgt = ppbs !== null && ppbs >= 140 && ppbs <= 199;
 
-  if(fbsIfg && ppbsIgt){
+  if (fbsIfg && ppbsIgt) {
     return {
       classification: 'COMBINED_IFG_IGT',
       label: 'Combined IFG + IGT (Prediabetes)',
@@ -60,7 +61,7 @@ export function classifyStage2Glucose(input: {
     };
   }
 
-  if(fbsIfg){
+  if (fbsIfg) {
     return {
       classification: 'IFG',
       label: 'Impaired Fasting Glucose (IFG 110-125 mg/dL)',
@@ -72,7 +73,7 @@ export function classifyStage2Glucose(input: {
     };
   }
 
-  if(ppbsIgt){
+  if (ppbsIgt) {
     return {
       classification: 'IGT',
       label: 'Impaired Glucose Tolerance (IGT 140-199 mg/dL)',
@@ -84,7 +85,7 @@ export function classifyStage2Glucose(input: {
     };
   }
 
-  if(fbsBorderline){
+  if (fbsBorderline) {
     return {
       classification: 'BORDERLINE_FASTING',
       label: 'Borderline Fasting (100-109 mg/dL, ADA Range)',
@@ -105,6 +106,18 @@ export function classifyStage2Glucose(input: {
     isHypoglycemia,
     isSevereHyperglycemia,
   };
+}
+
+export function classifyLabGlucose(lab: {
+  fbsMgDl?: number | null;
+  ppbsMgDl?: number | null;
+  hba1cPct?: string | number | null;
+}): Stage2GlucoseEvaluation {
+  return classifyStage2Glucose({
+    fbsMgDl: lab.fbsMgDl,
+    ppbsMgDl: lab.ppbsMgDl,
+    hba1cPct: lab.hba1cPct != null ? Number(lab.hba1cPct) : null,
+  });
 }
 
 export interface PostLabOutcome {
@@ -129,7 +142,7 @@ export function determinePostLabOutcome(input: {
   latestScreeningDbp?: number | null;
   hasEmergencySymptoms?: boolean;
   now?: Date;
-}): PostLabOutcome{
+}): PostLabOutcome {
   const now = input.now ?? new Date();
   const glucoseEvaluation = classifyStage2Glucose({
     fbsMgDl: input.fbsMgDl,
@@ -140,18 +153,17 @@ export function determinePostLabOutcome(input: {
   const effectiveSbp = input.confirmSbp ?? input.latestScreeningSbp ?? null;
   const effectiveDbp = input.confirmDbp ?? input.latestScreeningDbp ?? null;
   const bpCategory = effectiveSbp !== null && effectiveDbp !== null
-    ? classifyBp(effectiveSbp,effectiveDbp)
+    ? classifyBp(effectiveSbp, effectiveDbp)
     : null;
 
   const isConfirmedBpHigh = bpCategory === 'GRADE_1' || bpCategory === 'GRADE_2' || bpCategory === 'GRADE_3';
   const isBpPrehypertension = bpCategory === 'PREHYPERTENSION';
-  const addHours = (h: number) => new Date(now.getTime() + h * 3600 * 1000);
 
-  if(
+  if (
     glucoseEvaluation.isHypoglycemia ||
     glucoseEvaluation.isSevereHyperglycemia ||
     (bpCategory === 'GRADE_3' && Boolean(input.hasEmergencySymptoms))
-  ){
+  ) {
     return {
       glucoseEvaluation,
       effectiveSbp,
@@ -160,7 +172,7 @@ export function determinePostLabOutcome(input: {
       nextCareStatus: 'SUSPECTED',
       routeToMoQueue2: true,
       urgencyTier: 1,
-      slaDueAt: addHours(4),
+      slaDueAt: addHours(4, now),
       reason: glucoseEvaluation.isHypoglycemia
         ? 'Lab hypoglycemia alert (<70 mg/dL) requiring immediate MO review.'
         : glucoseEvaluation.isSevereHyperglycemia
@@ -169,11 +181,11 @@ export function determinePostLabOutcome(input: {
     };
   }
 
-  if(
+  if (
     bpCategory === 'GRADE_3' ||
     (isConfirmedBpHigh && glucoseEvaluation.isDiabetes) ||
     bpCategory === 'GRADE_2'
-  ){
+  ) {
     return {
       glucoseEvaluation,
       effectiveSbp,
@@ -182,14 +194,14 @@ export function determinePostLabOutcome(input: {
       nextCareStatus: 'SUSPECTED',
       routeToMoQueue2: true,
       urgencyTier: 2,
-      slaDueAt: addHours(48),
+      slaDueAt: addHours(48, now),
       reason: isConfirmedBpHigh && glucoseEvaluation.isDiabetes
         ? `Dual High Confirmed: BP ${effectiveSbp}/${effectiveDbp} + ${glucoseEvaluation.label}.`
         : `Confirmed ${bpCategory === 'GRADE_3' ? 'Grade 3' : 'Grade 2'} BP (${effectiveSbp}/${effectiveDbp}).`,
     };
   }
 
-  if(glucoseEvaluation.isDiabetes){
+  if (glucoseEvaluation.isDiabetes) {
     return {
       glucoseEvaluation,
       effectiveSbp,
@@ -198,12 +210,12 @@ export function determinePostLabOutcome(input: {
       nextCareStatus: 'SUSPECTED',
       routeToMoQueue2: true,
       urgencyTier: 3,
-      slaDueAt: addHours(5 * 24),
+      slaDueAt: addHours(5 * 24, now),
       reason: `Confirmed Diabetes Range (FBS ${input.fbsMgDl ?? '-'} / PPBS ${input.ppbsMgDl ?? '-'} / HbA1c ${input.hba1cPct ?? '-'}) with BP <140/90.`,
     };
   }
 
-  if(bpCategory === 'GRADE_1'){
+  if (bpCategory === 'GRADE_1') {
     return {
       glucoseEvaluation,
       effectiveSbp,
@@ -212,12 +224,12 @@ export function determinePostLabOutcome(input: {
       nextCareStatus: 'SUSPECTED',
       routeToMoQueue2: true,
       urgencyTier: 4,
-      slaDueAt: addHours(7 * 24),
+      slaDueAt: addHours(7 * 24, now),
       reason: `Persistent Grade 1 BP (${effectiveSbp}/${effectiveDbp} mmHg) with non-diabetic glucose.`,
     };
   }
 
-  if(glucoseEvaluation.isPrediabetes || isBpPrehypertension){
+  if (glucoseEvaluation.isPrediabetes || isBpPrehypertension) {
     return {
       glucoseEvaluation,
       effectiveSbp,
@@ -226,7 +238,7 @@ export function determinePostLabOutcome(input: {
       nextCareStatus: 'PRE_DISEASE',
       routeToMoQueue2: false,
       urgencyTier: 5,
-      slaDueAt: addHours(90 * 24),
+      slaDueAt: addHours(90 * 24, now),
       reason: `${glucoseEvaluation.label}${isBpPrehypertension ? ' + Prehypertension' : ''}: route to AAM lifestyle counselling.`,
     };
   }
@@ -252,9 +264,9 @@ export function evaluateBpControl(
   dbp: number,
   targetSbp: number = 140,
   targetDbp: number = 90,
-): ControlStatus{
-  if(sbp >= 180 || dbp >= 110) return 'CRITICAL_ALERT';
-  if(sbp < targetSbp && dbp < targetDbp) return 'CONTROLLED';
+): ControlStatus {
+  if (sbp >= 180 || dbp >= 110) return 'CRITICAL_ALERT';
+  if (sbp < targetSbp && dbp < targetDbp) return 'CONTROLLED';
   return 'UNCONTROLLED';
 }
 
@@ -266,11 +278,11 @@ export interface GlucoseControlEvaluation {
   alertType: 'NONE' | 'HYPOGLYCEMIA' | 'SEVERE_HYPERGLYCEMIA';
 }
 
-export function evaluateGlucoseControl(type: GlucoseTestType,value: number): GlucoseControlEvaluation{
+export function evaluateGlucoseControl(type: GlucoseTestType, value: number): GlucoseControlEvaluation {
   const targetRange = type === 'FBS' ? '80-130 mg/dL' : type === 'PPBS' ? '<180 mg/dL' : '<180-200 mg/dL';
   const cutoffLabel = type === 'FBS' ? '<126 mg/dL' : '<200 mg/dL';
 
-  if(value < 70){
+  if (value < 70) {
     return {
       programStatus: 'CRITICAL_ALERT',
       clinicalTargetMet: false,
@@ -280,7 +292,7 @@ export function evaluateGlucoseControl(type: GlucoseTestType,value: number): Glu
     };
   }
 
-  if(value >= 300){
+  if (value >= 300) {
     return {
       programStatus: 'CRITICAL_ALERT',
       clinicalTargetMet: false,
@@ -290,7 +302,7 @@ export function evaluateGlucoseControl(type: GlucoseTestType,value: number): Glu
     };
   }
 
-  if(type === 'FBS'){
+  if (type === 'FBS') {
     return {
       programStatus: value < 126 ? 'CONTROLLED' : 'UNCONTROLLED',
       clinicalTargetMet: value >= 80 && value <= 130,
@@ -300,7 +312,7 @@ export function evaluateGlucoseControl(type: GlucoseTestType,value: number): Glu
     };
   }
 
-  if(type === 'PPBS'){
+  if (type === 'PPBS') {
     return {
       programStatus: value < 200 ? 'CONTROLLED' : 'UNCONTROLLED',
       clinicalTargetMet: value < 180,
@@ -336,35 +348,35 @@ export function evaluateFollowupVisit(input: {
   glucoseValueMgDl?: number | null;
   sideEffectsReported: boolean;
   hasRedFlagSymptoms: boolean;
-}): FollowupEvaluationResult{
+}): FollowupEvaluationResult {
   const targetSbp = input.targetSbp ?? 140;
   const targetDbp = input.targetDbp ?? 90;
-  const bpControlStatus = evaluateBpControl(input.sbp,input.dbp,targetSbp,targetDbp);
+  const bpControlStatus = evaluateBpControl(input.sbp, input.dbp, targetSbp, targetDbp);
 
   const glucoseDetails = input.glucoseType && input.glucoseValueMgDl != null
-    ? evaluateGlucoseControl(input.glucoseType,input.glucoseValueMgDl)
+    ? evaluateGlucoseControl(input.glucoseType, input.glucoseValueMgDl)
     : null;
   const glucoseControlStatus = glucoseDetails ? glucoseDetails.programStatus : null;
 
   const reasons: string[] = [];
-  if(bpControlStatus === 'CRITICAL_ALERT'){
+  if (bpControlStatus === 'CRITICAL_ALERT') {
     reasons.push(`Severe BP Alert (${input.sbp}/${input.dbp} mmHg)`);
-  } else if(bpControlStatus === 'UNCONTROLLED'){
+  } else if (bpControlStatus === 'UNCONTROLLED') {
     reasons.push(`Uncontrolled BP (${input.sbp}/${input.dbp} vs target <${targetSbp}/${targetDbp})`);
   }
 
-  if(glucoseControlStatus === 'CRITICAL_ALERT'){
+  if (glucoseControlStatus === 'CRITICAL_ALERT') {
     reasons.push(
       glucoseDetails?.alertType === 'HYPOGLYCEMIA'
         ? `Hypoglycemia Alert (${input.glucoseValueMgDl} mg/dL <70)`
         : `Severe Hyperglycemia Alert (${input.glucoseValueMgDl} mg/dL >=300)`,
     );
-  } else if(glucoseControlStatus === 'UNCONTROLLED'){
+  } else if (glucoseControlStatus === 'UNCONTROLLED') {
     reasons.push(`Uncontrolled ${input.glucoseType} (${input.glucoseValueMgDl} mg/dL)`);
   }
 
-  if(input.sideEffectsReported) reasons.push('Drug side effects reported');
-  if(input.hasRedFlagSymptoms) reasons.push('Red-flag symptoms reported');
+  if (input.sideEffectsReported) reasons.push('Drug side effects reported');
+  if (input.hasRedFlagSymptoms) reasons.push('Red-flag symptoms reported');
 
   return {
     bpControlStatus,
@@ -401,7 +413,7 @@ export interface AnnualSurveillanceStatus {
 export function evaluateAnnualSurveillance(
   labs: LabSurveillanceRow[],
   referenceDate: Date = new Date(),
-): AnnualSurveillanceStatus{
+): AnnualSurveillanceStatus {
   const cutoffMs = referenceDate.getTime() - 365 * 24 * 3600 * 1000;
 
   let lastKidney: Date | null = null;
@@ -409,20 +421,20 @@ export function evaluateAnnualSurveillance(
   let lastHeart: Date | null = null;
   let lastFoot: Date | null = null;
 
-  for(const lab of labs){
+  for (const lab of labs) {
     const dt = typeof lab.testedAt === 'string' ? new Date(lab.testedAt) : lab.testedAt;
-    if(Number.isNaN(dt.getTime())) continue;
+    if (Number.isNaN(dt.getTime())) continue;
 
-    if(lab.serumCreatinineMgDl !== null && lab.urineAlbuminPositive !== null && (!lastKidney || dt > lastKidney)){
+    if (lab.serumCreatinineMgDl !== null && lab.urineAlbuminPositive !== null && (!lastKidney || dt > lastKidney)) {
       lastKidney = dt;
     }
-    if(lab.eyeExamDone && (!lastEyes || dt > lastEyes)){
+    if (lab.eyeExamDone && (!lastEyes || dt > lastEyes)) {
       lastEyes = dt;
     }
-    if(lab.lipidProfileDone && lab.ecgDone && (!lastHeart || dt > lastHeart)){
+    if (lab.lipidProfileDone && lab.ecgDone && (!lastHeart || dt > lastHeart)) {
       lastHeart = dt;
     }
-    if(lab.footExamDone && (!lastFoot || dt > lastFoot)){
+    if (lab.footExamDone && (!lastFoot || dt > lastFoot)) {
       lastFoot = dt;
     }
   }
@@ -460,18 +472,18 @@ export interface ProtocolPreset {
 export const IHCI_NPNCD_PROTOCOLS: ProtocolPreset[] = [
   {
     id: 'htn_step1',
-    title: 'IHCI Step 1 — Hypertension',
+    title: 'IHCI Step 1: Hypertension',
     condition: 'HTN',
     description: 'Initial CCB monotherapy for Grade 1/2 uncomplicated HTN',
     bpTargetSbp: 140,
     bpTargetDbp: 90,
     diagnosisHtn: true,
     diagnosisDm: false,
-    medications: [{drug: 'Amlodipine',dose: '5 mg',freq: 'OD (Morning)'}],
+    medications: [{ drug: 'Amlodipine', dose: '5 mg', freq: 'OD (Morning)' }],
   },
   {
     id: 'htn_step2',
-    title: 'IHCI Step 2 — Hypertension Dual',
+    title: 'IHCI Step 2: Hypertension Dual',
     condition: 'HTN',
     description: 'CCB + ARB combination for uncontrolled BP',
     bpTargetSbp: 140,
@@ -479,13 +491,13 @@ export const IHCI_NPNCD_PROTOCOLS: ProtocolPreset[] = [
     diagnosisHtn: true,
     diagnosisDm: false,
     medications: [
-      {drug: 'Amlodipine',dose: '5 mg',freq: 'OD (Morning)'},
-      {drug: 'Telmisartan',dose: '40 mg',freq: 'OD (Morning)'},
+      { drug: 'Amlodipine', dose: '5 mg', freq: 'OD (Morning)' },
+      { drug: 'Telmisartan', dose: '40 mg', freq: 'OD (Morning)' },
     ],
   },
   {
     id: 'htn_step3',
-    title: 'IHCI Step 3 — Resistant HTN Triple',
+    title: 'IHCI Step 3: Resistant HTN Triple',
     condition: 'HTN',
     description: 'CCB + ARB + Thiazide diuretic intensification',
     bpTargetSbp: 140,
@@ -493,25 +505,25 @@ export const IHCI_NPNCD_PROTOCOLS: ProtocolPreset[] = [
     diagnosisHtn: true,
     diagnosisDm: false,
     medications: [
-      {drug: 'Amlodipine',dose: '10 mg',freq: 'OD (Morning)'},
-      {drug: 'Telmisartan',dose: '40 mg',freq: 'OD (Morning)'},
-      {drug: 'Hydrochlorothiazide',dose: '12.5 mg',freq: 'OD (Morning)'},
+      { drug: 'Amlodipine', dose: '10 mg', freq: 'OD (Morning)' },
+      { drug: 'Telmisartan', dose: '40 mg', freq: 'OD (Morning)' },
+      { drug: 'Hydrochlorothiazide', dose: '12.5 mg', freq: 'OD (Morning)' },
     ],
   },
   {
     id: 'dm_step1',
-    title: 'NP-NCD Step 1 — Type 2 Diabetes',
+    title: 'NP-NCD Step 1: Type 2 Diabetes',
     condition: 'DM',
     description: 'First-line Biguanide monotherapy with meal',
     bpTargetSbp: 130,
     bpTargetDbp: 80,
     diagnosisHtn: false,
     diagnosisDm: true,
-    medications: [{drug: 'Metformin',dose: '500 mg',freq: 'BD (After Meals)'}],
+    medications: [{ drug: 'Metformin', dose: '500 mg', freq: 'BD (After Meals)' }],
   },
   {
     id: 'dm_step2',
-    title: 'NP-NCD Step 2 — Diabetes Dual',
+    title: 'NP-NCD Step 2: Diabetes Dual',
     condition: 'DM',
     description: 'Metformin + Sulfonylurea for uncontrolled HbA1c/FBS',
     bpTargetSbp: 130,
@@ -519,8 +531,8 @@ export const IHCI_NPNCD_PROTOCOLS: ProtocolPreset[] = [
     diagnosisHtn: false,
     diagnosisDm: true,
     medications: [
-      {drug: 'Metformin',dose: '1000 mg',freq: 'BD (After Meals)'},
-      {drug: 'Glimepiride',dose: '1 mg',freq: 'OD (Before Breakfast)'},
+      { drug: 'Metformin', dose: '1000 mg', freq: 'BD (After Meals)' },
+      { drug: 'Glimepiride', dose: '1 mg', freq: 'OD (Before Breakfast)' },
     ],
   },
   {
@@ -533,9 +545,9 @@ export const IHCI_NPNCD_PROTOCOLS: ProtocolPreset[] = [
     diagnosisHtn: true,
     diagnosisDm: true,
     medications: [
-      {drug: 'Telmisartan',dose: '40 mg',freq: 'OD (Morning)'},
-      {drug: 'Amlodipine',dose: '5 mg',freq: 'OD (Morning)'},
-      {drug: 'Metformin',dose: '500 mg',freq: 'BD (After Meals)'},
+      { drug: 'Telmisartan', dose: '40 mg', freq: 'OD (Morning)' },
+      { drug: 'Amlodipine', dose: '5 mg', freq: 'OD (Morning)' },
+      { drug: 'Metformin', dose: '500 mg', freq: 'BD (After Meals)' },
     ],
   },
 ];

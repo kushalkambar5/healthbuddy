@@ -1,10 +1,10 @@
 'use client';
 
-import {Suspense,useEffect,useState} from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import {useParams,useSearchParams} from 'next/navigation';
-import {Navbar} from '@/components/Navbar';
-import {IHCI_NPNCD_PROTOCOLS,type MedicationItem} from '@/lib/clinical/rules';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Navbar } from '@/components/Navbar';
+import { IHCI_NPNCD_PROTOCOLS, type MedicationItem } from '@/lib/clinical/rules';
 
 interface PatientChartData {
   patient: {
@@ -18,9 +18,9 @@ interface PatientChartData {
     hasHypertension: boolean;
     hasDiabetes: boolean;
   };
-  initialScreenings: {id: string; finalSbp: number; finalDbp: number; rbsMgDl: number; screenedAt: string}[];
-  labConfirmations: {id: string; fbsMgDl: number | null; ppbsMgDl: number | null; hba1cPct: string | null; testedAt: string}[];
-  followupVisits: {id: string; sbp: number; dbp: number; glucoseType: string | null; glucoseValueMgDl: number | null; medicationAdherence: string; visitedAt: string}[];
+  initialScreenings: { id: string; finalSbp: number; finalDbp: number; rbsMgDl: number; screenedAt: string }[];
+  labConfirmations: { id: string; fbsMgDl: number | null; ppbsMgDl: number | null; hba1cPct: string | null; testedAt: string }[];
+  followupVisits: { id: string; sbp: number; dbp: number; glucoseType: string | null; glucoseValueMgDl: number | null; medicationAdherence: string; visitedAt: string }[];
   activeTreatmentPlan: {
     diagnosisHtn: boolean;
     diagnosisDm: boolean;
@@ -30,69 +30,75 @@ interface PatientChartData {
     refillDays: number;
     nextFollowupDueDate: string;
   } | null;
-  annualSurveillance: {kidneyDue: boolean; eyesDue: boolean; heartDue: boolean; footDue: boolean};
+  annualSurveillance: { kidneyDue: boolean; eyesDue: boolean; heartDue: boolean; footDue: boolean };
 }
 
-function MoPatientChart(){
-  const params = useParams<{id: string}>();
+function MoPatientChart() {
+  const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
+  const router = useRouter();
   const patientId = params.id;
   const referralId = searchParams.get('referralId');
+  const from = searchParams.get('from');
+  const backHref = from === 'escalations' ? '/mo/escalations' : from === 'defaulters' ? '/mo/defaulters' : '/mo';
+  const backLabel = from === 'escalations' ? 'Back to Escalations' : from === 'defaulters' ? 'Back to Defaulters' : 'Back to Queue 2';
 
-  const [data,setData] = useState<PatientChartData | null>(null);
-  const [diagHtn,setDiagHtn] = useState(true);
-  const [diagDm,setDiagDm] = useState(false);
-  const [targetBp,setTargetBp] = useState<'140/90' | '130/80'>('140/90');
-  const [meds,setMeds] = useState<MedicationItem[]>([{drug: 'Amlodipine',dose: '5 mg',freq: 'OD (Morning)'}]);
-  const [refillDays,setRefillDays] = useState<15 | 30 | 60 | 90>(30);
-  const [notes,setNotes] = useState('');
-  const [msg,setMsg] = useState('');
-  const [err,setErr] = useState('');
-  const [saving,setSaving] = useState(false);
+  const [data, setData] = useState<PatientChartData | null>(null);
+  const [diagHtn, setDiagHtn] = useState(true);
+  const [diagDm, setDiagDm] = useState(false);
+  const [targetBp, setTargetBp] = useState<'140/90' | '130/80'>('140/90');
+  const [meds, setMeds] = useState<MedicationItem[]>([{ drug: 'Amlodipine', dose: '5 mg', freq: 'OD (Morning)' }]);
+  const [refillDays, setRefillDays] = useState<15 | 30 | 60 | 90>(30);
+  const [notes, setNotes] = useState('');
+  const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const submittingRef = useRef(false);
 
-  function loadChart(){
+  useEffect(() => {
+    let active = true;
     fetch(`/api/patients/${patientId}`)
       .then((r) => r.json())
       .then((d: PatientChartData) => {
+        if (!active) return;
         setData(d);
-        if(d.activeTreatmentPlan){
+        if (d.activeTreatmentPlan) {
           setDiagHtn(d.activeTreatmentPlan.diagnosisHtn);
           setDiagDm(d.activeTreatmentPlan.diagnosisDm);
           setTargetBp(d.activeTreatmentPlan.bpTargetSbp === 130 ? '130/80' : '140/90');
-          if(d.activeTreatmentPlan.medications?.length > 0) setMeds(d.activeTreatmentPlan.medications);
+          if (d.activeTreatmentPlan.medications?.length > 0) setMeds(d.activeTreatmentPlan.medications);
           setRefillDays(d.activeTreatmentPlan.refillDays as 15 | 30 | 60 | 90);
         }
       })
       .catch(() => {});
-  }
+    return () => {
+      active = false;
+    };
+  }, [patientId]);
 
-  useEffect(() => {
-    loadChart();
-  },[patientId]);
-
-  function applyPreset(id: string){
+  function applyPreset(id: string) {
     const p = IHCI_NPNCD_PROTOCOLS.find((x) => x.id === id);
-    if(!p) return;
+    if (!p) return;
     setDiagHtn(p.diagnosisHtn);
     setDiagDm(p.diagnosisDm);
     setTargetBp(p.bpTargetSbp === 130 ? '130/80' : '140/90');
-    setMeds(p.medications.map((m) => ({...m})));
+    setMeds(p.medications.map((m) => ({ ...m })));
   }
 
-  function updateMed(idx: number,key: keyof MedicationItem,val: string){
-    setMeds((prev) => prev.map((m,i) => (i === idx ? {...m,[key]: val} : m)));
+  function updateMed(idx: number, key: keyof MedicationItem, val: string) {
+    setMeds((prev) => prev.map((m, i) => (i === idx ? { ...m, [key]: val } : m)));
   }
 
-  async function savePlan(e: React.FormEvent){
+  async function savePlan(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setErr('');
-    setMsg('');
     setSaving(true);
-    const [sbp,dbp] = targetBp === '130/80' ? [130,80] : [140,90];
+    const [sbp, dbp] = targetBp === '130/80' ? [130, 80] : [140, 90];
     try {
-      const res = await fetch('/api/treatment-plans',{
+      const res = await fetch('/api/treatment-plans', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           patientId,
           referralId: referralId || null,
@@ -106,20 +112,21 @@ function MoPatientChart(){
         }),
       });
       const out = await res.json();
-      setSaving(false);
-      if(!res.ok){
+      if (!res.ok) {
+        submittingRef.current = false;
+        setSaving(false);
         setErr(out.error || 'Failed to save treatment plan');
         return;
       }
-      setMsg('Digital Treatment Card saved and patient moved to ACTIVE_CARE');
-      loadChart();
+      router.replace(backHref);
     } catch {
+      submittingRef.current = false;
       setSaving(false);
       setErr('Request failed');
     }
   }
 
-  if(!data){
+  if (!data) {
     return (
       <div>
         <Navbar />
@@ -139,28 +146,27 @@ function MoPatientChart(){
             <h1 className="text-xl font-bold">{pt.fullName} ({pt.age}y {pt.sex})</h1>
             <p className="text-slate-600">{pt.villageName} · {pt.phoneNo} · Status: {pt.careStatus}</p>
           </div>
-          <Link href="/mo" className="underline text-blue-600">Back to Queue 2</Link>
+          <Link href={backHref} className="underline text-blue-600">{backLabel}</Link>
         </div>
 
-        {msg && <div className="p-3 bg-green-50 border border-green-300 text-green-900 rounded">{msg}</div>}
         {err && <div className="p-3 bg-red-50 border border-red-300 text-red-700 rounded">{err}</div>}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-white border p-4 rounded space-y-2">
             <div className="font-bold">Recent Screenings &amp; Labs</div>
-            {data.initialScreenings.slice(0,3).map((s) => (
+            {data.initialScreenings.slice(0, 3).map((s) => (
               <div key={s.id} className="text-xs border-b pb-1">
-                Screening ({s.screenedAt.slice(0,10)}): BP {s.finalSbp}/{s.finalDbp} · RBS {s.rbsMgDl}
+                Screening ({s.screenedAt.slice(0, 10)}): BP {s.finalSbp}/{s.finalDbp} · RBS {s.rbsMgDl}
               </div>
             ))}
-            {data.labConfirmations.slice(0,3).map((l) => (
+            {data.labConfirmations.slice(0, 3).map((l) => (
               <div key={l.id} className="text-xs border-b pb-1">
-                Lab ({l.testedAt.slice(0,10)}): FBS {l.fbsMgDl ?? '-'} · PPBS {l.ppbsMgDl ?? '-'} · HbA1c {l.hba1cPct ?? '-'}
+                Lab ({l.testedAt.slice(0, 10)}): FBS {l.fbsMgDl ?? '-'} · PPBS {l.ppbsMgDl ?? '-'} · HbA1c {l.hba1cPct ?? '-'}
               </div>
             ))}
-            {data.followupVisits.slice(0,3).map((v) => (
+            {data.followupVisits.slice(0, 3).map((v) => (
               <div key={v.id} className="text-xs border-b pb-1">
-                Followup ({v.visitedAt.slice(0,10)}): BP {v.sbp}/{v.dbp} · {v.glucoseType ?? ''} {v.glucoseValueMgDl ?? ''} ({v.medicationAdherence})
+                Followup ({v.visitedAt.slice(0, 10)}): BP {v.sbp}/{v.dbp} · {v.glucoseType ?? ''} {v.glucoseValueMgDl ?? ''} ({v.medicationAdherence})
               </div>
             ))}
           </div>
@@ -220,14 +226,14 @@ function MoPatientChart(){
 
           <div className="space-y-2">
             <div className="font-medium">Medications</div>
-            {meds.map((m,idx) => (
+            {meds.map((m, idx) => (
               <div key={idx} className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                <input value={m.drug} onChange={(e) => updateMed(idx,'drug',e.target.value)} placeholder="Drug" className="border p-1.5 rounded" required />
-                <input value={m.dose} onChange={(e) => updateMed(idx,'dose',e.target.value)} placeholder="Dose" className="border p-1.5 rounded" required />
-                <input value={m.freq} onChange={(e) => updateMed(idx,'freq',e.target.value)} placeholder="Freq" className="border p-1.5 rounded" required />
+                <input value={m.drug} onChange={(e) => updateMed(idx, 'drug', e.target.value)} placeholder="Drug" className="border p-1.5 rounded" required />
+                <input value={m.dose} onChange={(e) => updateMed(idx, 'dose', e.target.value)} placeholder="Dose" className="border p-1.5 rounded" required />
+                <input value={m.freq} onChange={(e) => updateMed(idx, 'freq', e.target.value)} placeholder="Freq" className="border p-1.5 rounded" required />
                 <button
                   type="button"
-                  onClick={() => setMeds((prev) => prev.filter((_,i) => i !== idx))}
+                  onClick={() => setMeds((prev) => prev.filter((_, i) => i !== idx))}
                   disabled={meds.length <= 1}
                   className="border px-2 py-1 rounded text-xs disabled:opacity-40"
                 >
@@ -237,7 +243,7 @@ function MoPatientChart(){
             ))}
             <button
               type="button"
-              onClick={() => setMeds((prev) => [...prev,{drug: '',dose: '',freq: 'OD (Morning)'}])}
+              onClick={() => setMeds((prev) => [...prev, { drug: '', dose: '', freq: 'OD (Morning)' }])}
               className="border px-3 py-1 rounded text-xs"
             >
               + Add Medicine
@@ -246,7 +252,7 @@ function MoPatientChart(){
 
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Doctor notes (optional)" className="w-full border p-2 rounded" />
 
-          <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded">
+          <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded disabled:opacity-50 disabled:cursor-not-allowed">
             {saving ? 'Saving...' : 'Save Treatment Card'}
           </button>
         </form>
@@ -255,7 +261,7 @@ function MoPatientChart(){
   );
 }
 
-export default function MoPatientPage(){
+export default function MoPatientPage() {
   return (
     <Suspense fallback={<div className="p-6 text-sm">Loading chart...</div>}>
       <MoPatientChart />

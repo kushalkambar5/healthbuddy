@@ -5,8 +5,6 @@
   --foreground: #0f172a;
   --surface: #ffffff;
   --border: #e2e8f0;
-  --primary: #00fc19;
-  --primary-hover: #95ff00;
 }
 
 @theme inline {

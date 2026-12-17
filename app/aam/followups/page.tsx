@@ -1,8 +1,8 @@
 'use client';
 
-import {useEffect,useState} from 'react';
-import {Navbar} from '@/components/Navbar';
-import {DROPOUT_REASONS} from '@/lib/clinical/rules';
+import { useEffect, useRef, useState } from 'react';
+import { DropoutResolveForm } from '@/components/DropoutResolveForm';
+import { Navbar } from '@/components/Navbar';
 
 interface ActiveFollowupItem {
   patientId: string;
@@ -13,7 +13,7 @@ interface ActiveFollowupItem {
   bpTargetSbp: number;
   bpTargetDbp: number;
   nextFollowupDueDate: string;
-  medications: {drug: string; dose: string; freq: string}[];
+  medications: { drug: string; dose: string; freq: string }[];
 }
 
 interface OverdueTaskItem {
@@ -38,33 +38,31 @@ interface AnnualDueItem {
   footDue: boolean;
 }
 
-export default function AamFollowupsPage(){
-  const [tab,setTab] = useState<'due' | 'track' | 'day61' | 'annual'>('due');
-  const [upcomingDue,setUpcomingDue] = useState<ActiveFollowupItem[]>([]);
-  const [onTrack,setOnTrack] = useState<ActiveFollowupItem[]>([]);
-  const [day61,setDay61] = useState<OverdueTaskItem[]>([]);
-  const [annualDue,setAnnualDue] = useState<AnnualDueItem[]>([]);
-  const [loading,setLoading] = useState(true);
-  const [msg,setMsg] = useState('');
+export default function AamFollowupsPage() {
+  const [tab, setTab] = useState<'due' | 'track' | 'day61' | 'annual'>('due');
+  const [upcomingDue, setUpcomingDue] = useState<ActiveFollowupItem[]>([]);
+  const [onTrack, setOnTrack] = useState<ActiveFollowupItem[]>([]);
+  const [day61, setDay61] = useState<OverdueTaskItem[]>([]);
+  const [annualDue, setAnnualDue] = useState<AnnualDueItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState('');
 
-  // inline checkup form state
-  const [visitPtId,setVisitPtId] = useState<string | null>(null);
-  const [sbp,setSbp] = useState('');
-  const [dbp,setDbp] = useState('');
-  const [gType,setGType] = useState<'' | 'FBS' | 'PPBS' | 'RBS'>('');
-  const [gVal,setGVal] = useState('');
-  const [adherence,setAdherence] = useState<'REGULAR' | 'IRREGULAR' | 'STOPPED'>('REGULAR');
-  const [sideEffects,setSideEffects] = useState(false);
-  const [redFlag,setRedFlag] = useState(false);
-  const [refillDays,setRefillDays] = useState('30');
-  const [visitNotes,setVisitNotes] = useState('');
+  const [visitPtId, setVisitPtId] = useState<string | null>(null);
+  const [sbp, setSbp] = useState('');
+  const [dbp, setDbp] = useState('');
+  const [gType, setGType] = useState<'' | 'FBS' | 'PPBS' | 'RBS'>('');
+  const [gVal, setGVal] = useState('');
+  const [adherence, setAdherence] = useState<'REGULAR' | 'IRREGULAR' | 'STOPPED'>('REGULAR');
+  const [sideEffects, setSideEffects] = useState(false);
+  const [redFlag, setRedFlag] = useState(false);
+  const [refillDays, setRefillDays] = useState('30');
+  const [visitNotes, setVisitNotes] = useState('');
 
-  // inline day61 outreach state
-  const [taskOpenId,setTaskOpenId] = useState<string | null>(null);
-  const [reasonCode,setReasonCode] = useState<string>(DROPOUT_REASONS[0].code);
-  const [taskNotes,setTaskNotes] = useState('');
+  const [taskOpenId, setTaskOpenId] = useState<string | null>(null);
+  const [savingVisit, setSavingVisit] = useState(false);
+  const savingVisitRef = useRef(false);
 
-  function loadQueue(){
+  function loadQueue() {
     setLoading(true);
     fetch('/api/queues/followup')
       .then((r) => r.json())
@@ -78,62 +76,73 @@ export default function AamFollowupsPage(){
   }
 
   useEffect(() => {
-    loadQueue();
-  },[]);
+    let active = true;
+    fetch('/api/queues/followup')
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        setUpcomingDue(d.upcoming_due ?? []);
+        setOnTrack(d.on_track ?? []);
+        setDay61(d.overdue_61_90 ?? []);
+        setAnnualDue(d.annual_surveillance_due ?? []);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  async function submitCheckup(e: React.FormEvent,patientId: string){
+  async function submitCheckup(e: React.FormEvent, patientId: string) {
     e.preventDefault();
+    if (savingVisitRef.current) return;
+    savingVisitRef.current = true;
+    setSavingVisit(true);
     setMsg('');
-    const res = await fetch('/api/followups',{
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        patientId,
-        sbp: Number(sbp),
-        dbp: Number(dbp),
-        glucoseType: gType || null,
-        glucoseValueMgDl: gType && gVal ? Number(gVal) : null,
-        medicationAdherence: adherence,
-        sideEffectsReported: sideEffects,
-        hasRedFlagSymptoms: redFlag,
-        medicineRefillIssuedDays: Number(refillDays),
-        additionalDetails: visitNotes.trim() || null,
-      }),
-    });
-    const d = await res.json();
-    if(!res.ok){
-      setMsg(d.error || 'Error saving followup');
-      return;
-    }
-    setVisitPtId(null);
-    setSbp('');
-    setDbp('');
-    setGType('');
-    setGVal('');
-    setVisitNotes('');
-    setMsg(
-      d.evaluation?.escalatedToMo
-        ? `Visit saved & escalated to MO (${(d.evaluation.escalationReasons ?? []).join(', ')})`
-        : `Visit saved. Next due: ${d.nextFollowupDueDate}`,
-    );
-    loadQueue();
-  }
-
-  async function resolveDay61(taskId: string){
-    const res = await fetch(`/api/dropout-tasks/${taskId}`,{
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        reasonCode,
-        outreachNotes: taskNotes.trim() || null,
-        status: 'RE_ENGAGED',
-      }),
-    });
-    if(res.ok){
-      setTaskOpenId(null);
-      setTaskNotes('');
-      setMsg('Outreach task updated');
+    try {
+      const res = await fetch('/api/followups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientId,
+          sbp: Number(sbp),
+          dbp: Number(dbp),
+          glucoseType: gType || null,
+          glucoseValueMgDl: gType && gVal ? Number(gVal) : null,
+          medicationAdherence: adherence,
+          sideEffectsReported: sideEffects,
+          hasRedFlagSymptoms: redFlag,
+          medicineRefillIssuedDays: Number(refillDays),
+          additionalDetails: visitNotes.trim() || null,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setMsg(d.error || 'Error saving followup');
+        return;
+      }
+      setVisitPtId(null);
+      setSbp('');
+      setDbp('');
+      setGType('');
+      setGVal('');
+      setAdherence('REGULAR');
+      setSideEffects(false);
+      setRedFlag(false);
+      setRefillDays('30');
+      setVisitNotes('');
+      setMsg(
+        d.evaluation?.escalatedToMo
+          ? `Visit saved & escalated to MO (${(d.evaluation.escalationReasons ?? []).join(', ')})`
+          : `Visit saved. Next due: ${d.nextFollowupDueDate}`,
+      );
       loadQueue();
+    } catch {
+      setMsg('Error saving followup');
+    } finally {
+      savingVisitRef.current = false;
+      setSavingVisit(false);
     }
   }
 
@@ -190,7 +199,7 @@ export default function AamFollowupsPage(){
                 </div>
 
                 {visitPtId === p.patientId && (
-                  <form onSubmit={(e) => submitCheckup(e,p.patientId)} className="border-t pt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <form onSubmit={(e) => submitCheckup(e, p.patientId)} className="border-t pt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <input type="number" placeholder="SBP *" value={sbp} onChange={(e) => setSbp(e.target.value)} className="border p-1.5 rounded" required />
                     <input type="number" placeholder="DBP *" value={dbp} onChange={(e) => setDbp(e.target.value)} className="border p-1.5 rounded" required />
                     <select value={gType} onChange={(e) => setGType(e.target.value as '' | 'FBS' | 'PPBS' | 'RBS')} className="border p-1.5 rounded">
@@ -228,8 +237,8 @@ export default function AamFollowupsPage(){
                       onChange={(e) => setVisitNotes(e.target.value)}
                       className="border p-1.5 rounded col-span-2 sm:col-span-3"
                     />
-                    <button type="submit" className="bg-green-700 text-white px-3 py-1.5 rounded">
-                      Save Visit
+                    <button type="submit" disabled={savingVisit} className="bg-green-700 text-white px-3 py-1.5 rounded disabled:opacity-50 disabled:cursor-not-allowed">
+                      {savingVisit ? 'Saving...' : 'Save Visit'}
                     </button>
                   </form>
                 )}
@@ -261,17 +270,19 @@ export default function AamFollowupsPage(){
                   </div>
                 </div>
                 {taskOpenId === t.taskId && (
-                  <div className="border-t pt-2 space-y-2">
-                    <select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)} className="w-full border p-1.5 rounded">
-                      {DROPOUT_REASONS.map((r) => (
-                        <option key={r.code} value={r.code}>{r.label}</option>
-                      ))}
-                    </select>
-                    <input value={taskNotes} onChange={(e) => setTaskNotes(e.target.value)} placeholder="Notes" className="w-full border p-1.5 rounded" />
-                    <button type="button" onClick={() => resolveDay61(t.taskId)} className="bg-blue-600 text-white px-3 py-1 rounded">
-                      Mark Re-engaged
-                    </button>
-                  </div>
+                  <DropoutResolveForm
+                    taskId={t.taskId}
+                    allowClose={false}
+                    reengagedLabel="Mark Re-engaged"
+                    successMessage="Outreach task updated"
+                    errorMessage="Failed to update outreach task"
+                    onResolved={(message) => {
+                      setTaskOpenId(null);
+                      setMsg(message);
+                      loadQueue();
+                    }}
+                    onError={setMsg}
+                  />
                 )}
               </div>
             ))}
