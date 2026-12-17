@@ -16,8 +16,8 @@ export default function AamPage(){
     Promise.all([
       fetch('/api/catchment/meta').then((r) => r.json()),
       fetch('/api/queues/screening').then((r) => r.json()),
-      fetch('/api/labs').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
-      fetch('/api/queues/followup').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      fetch('/api/labs').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{pendingStage2?: unknown[]; preventiveTier5?: unknown[]}>,
+      fetch('/api/queues/followup').then((r) => (r.ok ? r.json() : {})).catch(() => ({})) as Promise<{upcoming_due?: unknown[]; overdue_61_90?: unknown[]}>,
     ]).then(([meta,q1,labs,q3]) => {
       setFacilityName(meta.facility?.name ?? 'AAM Facility');
       setQ1Count(q1.total ?? 0);
