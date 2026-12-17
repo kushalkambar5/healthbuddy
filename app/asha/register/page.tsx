@@ -18,7 +18,6 @@ export default function AshaRegisterPage(){
   const [householdCode,setHouseholdCode] = useState('');
   const [abhaId,setAbhaId] = useState('');
   const [villageId,setVillageId] = useState('');
-  const [preferredLanguage,setPreferredLanguage] = useState<'en' | 'kn' | 'mr'>('kn');
 
   const [tobaccoScore,setTobaccoScore] = useState<0 | 1 | 2>(0);
   const [alcoholScore,setAlcoholScore] = useState<0 | 1>(0);
@@ -73,7 +72,7 @@ export default function AshaRegisterPage(){
           householdCode: householdCode.trim() || null,
           abhaId: abhaId.trim() || null,
           villageId,
-          preferredLanguage,
+          preferredLanguage: 'en',
           cbac: {
             tobaccoScore,
             alcoholScore,
@@ -159,14 +158,6 @@ export default function AshaRegisterPage(){
                 {villages.map((v) => (
                   <option key={v.id} value={v.id}>{v.name}</option>
                 ))}
-              </select>
-            </div>
-            <div>
-              <label className="block mb-1 font-medium">Language</label>
-              <select value={preferredLanguage} onChange={(e) => setPreferredLanguage(e.target.value as 'en' | 'kn' | 'mr')} className="w-full border p-2 rounded">
-                <option value="kn">Kannada</option>
-                <option value="mr">Marathi</option>
-                <option value="en">English</option>
               </select>
             </div>
             <div>

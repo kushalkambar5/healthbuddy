@@ -31,14 +31,8 @@ export function buildLocalizedReminder(params: {
   patientName: string;
   dueDate: string;
   facilityName: string;
-  language: 'en' | 'kn' | 'mr';
+  language?: string;
 }): string{
-  const {patientName,dueDate,facilityName,language} = params;
-  if(language === 'kn'){
-    return `ನಮಸ್ಕಾರ ${patientName}, ನಿಮ್ಮ 30 ದಿನಗಳ ಬಿಪಿ/ಶುಗರ್ ತಪಾಸಣೆ ಮತ್ತು ಉಚಿತ ಔಷಧಿ ವಿತರಣೆ ದಿನಾಂಕ ${dueDate} ರಂದು ${facilityName} ನಲ್ಲಿ ನಿಗದಿಯಾಗಿದೆ. ದಯವಿಟ್ಟು ಚೆನ್ನಾಗಿದ್ದರೂ ಮಾತ್ರೆಗಳನ್ನು ನಿಲ್ಲಿಸಬೇಡಿ.`;
-  }
-  if(language === 'mr'){
-    return `नमस्कार ${patientName}, तुमची ३० दिवसांची बीपी/साखर तपासणी आणि मोफत औषध वितरण तारीख ${dueDate} रोजी ${facilityName} येथे आहे. बरे वाटत असले तरी कृपया गोळ्या बंद करू नका.`;
-  }
+  const {patientName,dueDate,facilityName} = params;
   return `Namaste ${patientName}, your 30-day BP/Sugar checkup & free medicine refill at ${facilityName} is due on ${dueDate}. Do not stop your medicines even when you feel fine.`;
 }

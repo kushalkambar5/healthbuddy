@@ -4,14 +4,6 @@ import {useEffect,useState} from 'react';
 import {Navbar} from '@/components/Navbar';
 import type {MedicationItem} from '@/lib/clinical/rules';
 
-type Lang = 'en' | 'kn' | 'mr';
-
-const LABELS: Record<Lang,{title: string; meds: string; nextVisit: string; contacts: string; history: string}> = {
-  en: {title: 'My Health Card',meds: 'Active Medicines',nextVisit: 'Next Checkup',contacts: 'Care Contacts',history: 'Past Readings'},
-  kn: {title: 'ನನ್ನ ಆರೋಗ್ಯ ಕಾರ್ಡ್',meds: 'ಸಕ್ರಿಯ ಔಷಧಿಗಳು',nextVisit: 'ಮುಂದಿನ ತಪಾಸಣೆ',contacts: 'ಆರೋಗ್ಯ ಸಂಪರ್ಕಗಳು',history: 'ಹಿಂದಿನ ವರದಿಗಳು'},
-  mr: {title: 'माझे आरोग्य कार्ड',meds: 'सध्याची औषधे',nextVisit: 'पुढील तपासणी',contacts: 'आरोग्य संपर्क',history: 'मागील नोंदी'},
-};
-
 interface PatientMeData {
   patient: {
     fullName: string;
@@ -20,7 +12,6 @@ interface PatientMeData {
     phoneNo: string;
     abhaId: string | null;
     villageName: string;
-    preferredLanguage: Lang;
     careStatus: string;
   };
   overallControlStatus: string;
@@ -42,26 +33,15 @@ interface PatientMeData {
 
 export default function PatientPage(){
   const [data,setData] = useState<PatientMeData | null>(null);
-  const [lang,setLang] = useState<Lang>('kn');
 
   useEffect(() => {
     fetch('/api/patient/me')
       .then((r) => r.json())
       .then((d: PatientMeData) => {
         setData(d);
-        if(d.patient?.preferredLanguage) setLang(d.patient.preferredLanguage);
       })
       .catch(() => {});
   },[]);
-
-  async function changeLang(next: Lang){
-    setLang(next);
-    await fetch('/api/patient/me',{
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({preferredLanguage: next}),
-    }).catch(() => {});
-  }
 
   if(!data){
     return (
@@ -72,23 +52,15 @@ export default function PatientPage(){
     );
   }
 
-  const dict = LABELS[lang] ?? LABELS.en;
   const pt = data.patient;
 
   return (
     <div>
       <Navbar />
       <main className="max-w-4xl mx-auto p-6 space-y-5 text-sm">
-        <div className="flex flex-wrap justify-between items-center gap-3">
-          <div>
-            <h1 className="text-xl font-bold">{dict.title}: {pt.fullName}</h1>
-            <p className="text-slate-600">{pt.age}y {pt.sex} · {pt.villageName} · {pt.careStatus}</p>
-          </div>
-          <div className="flex gap-1 text-xs">
-            <button type="button" onClick={() => changeLang('en')} className={`px-2.5 py-1 border rounded ${lang === 'en' ? 'bg-blue-600 text-white' : 'bg-white'}`}>English</button>
-            <button type="button" onClick={() => changeLang('kn')} className={`px-2.5 py-1 border rounded ${lang === 'kn' ? 'bg-blue-600 text-white' : 'bg-white'}`}>ಕನ್ನಡ</button>
-            <button type="button" onClick={() => changeLang('mr')} className={`px-2.5 py-1 border rounded ${lang === 'mr' ? 'bg-blue-600 text-white' : 'bg-white'}`}>मराठी</button>
-          </div>
+        <div>
+          <h1 className="text-xl font-bold">My Health Card: {pt.fullName}</h1>
+          <p className="text-slate-600">{pt.age}y {pt.sex} · {pt.villageName} · {pt.careStatus}</p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -97,7 +69,7 @@ export default function PatientPage(){
             <div className="text-lg font-bold mt-1">{data.overallControlStatus}</div>
           </div>
           <div className="bg-white border p-4 rounded">
-            <div className="text-xs text-slate-500">{dict.nextVisit}</div>
+            <div className="text-xs text-slate-500">Next Checkup</div>
             <div className="text-lg font-bold mt-1">
               {data.activePlan ? data.activePlan.nextFollowupDueDate : 'Not scheduled'}
               {data.daysUntilNextVisit !== null && (
@@ -108,7 +80,7 @@ export default function PatientPage(){
         </div>
 
         <div className="bg-white border p-4 rounded space-y-2">
-          <h2 className="font-bold">{dict.meds}</h2>
+          <h2 className="font-bold">Active Medicines</h2>
           {data.activePlan ? (
             <table className="w-full text-left text-xs">
               <thead className="border-b bg-slate-50">
@@ -135,7 +107,7 @@ export default function PatientPage(){
 
         {/* simple table insted of chart */}
         <div className="bg-white border p-4 rounded space-y-2">
-          <h2 className="font-bold">{dict.history}</h2>
+          <h2 className="font-bold">Past Readings</h2>
           <table className="w-full text-left text-xs">
             <thead className="border-b bg-slate-50">
               <tr>
@@ -162,7 +134,7 @@ export default function PatientPage(){
         </div>
 
         <div className="bg-white border p-4 rounded space-y-1 text-xs">
-          <div className="font-bold text-sm mb-1">{dict.contacts}</div>
+          <div className="font-bold text-sm mb-1">Care Contacts</div>
           {data.contacts.assignedAsha && <div>ASHA: {data.contacts.assignedAsha.fullName} ({data.contacts.assignedAsha.phoneNo})</div>}
           {data.contacts.aamFacility && <div>AAM: {data.contacts.aamFacility.name}</div>}
           {data.contacts.phcFacility && <div>PHC: {data.contacts.phcFacility.name}</div>}

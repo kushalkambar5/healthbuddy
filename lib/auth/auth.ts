@@ -163,7 +163,7 @@ export const authOptions: NextAuthOptions = {
         facilityType: token.facilityType,
         parentPhcId: token.parentPhcId,
         assignedVillageIds: token.assignedVillageIds ?? [],
-        preferredLanguage: token.preferredLanguage ?? 'kn',
+        preferredLanguage: token.preferredLanguage ?? 'en',
       };
       return session;
     },

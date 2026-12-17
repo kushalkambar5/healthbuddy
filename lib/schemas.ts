@@ -22,7 +22,7 @@ export const createPatientSchema = z.object({
   abhaId: z.string().trim().max(30).nullable().optional(),
   householdCode: z.string().trim().max(50).nullable().optional(),
   villageId: uuidSchema,
-  preferredLanguage: z.enum(['en','kn','mr']).default('kn'),
+  preferredLanguage: z.enum(['en','kn','mr']).default('en'),
   cbac: createCbacFieldsSchema.optional(),
 });
 
