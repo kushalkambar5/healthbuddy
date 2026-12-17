@@ -41,13 +41,14 @@ export function Navbar() {
       <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
           <span className="font-bold text-base">HealthBuddy</span>
-          <nav className="flex flex-wrap gap-2 text-sm">
+          <nav aria-label="Primary navigation" className="flex flex-wrap gap-2 text-sm">
             {links.map((l) => {
               const active = pathname === l.href;
               return (
                 <Link
                   key={l.href}
                   href={l.href}
+                  aria-current={active ? 'page' : undefined}
                   className={`px-2.5 py-1 rounded ${active ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
                 >
                   {l.label}

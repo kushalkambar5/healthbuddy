@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useId, useState } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { getPortalPathForRole } from '@/lib/auth/roles';
@@ -15,7 +15,14 @@ interface Member {
   aamName: string;
 }
 
+interface DemoState {
+  enabled: boolean;
+  staff: { id: string; fullName: string; role: string; phoneNo: string; facilityName: string }[];
+  patients: { id: string; fullName: string; phoneNo: string; dob: string; careStatus: string; villageName: string }[];
+}
+
 function LoginForm() {
+  const uid = useId();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [tab, setTab] = useState<'staff' | 'patient'>(
@@ -29,22 +36,23 @@ function LoginForm() {
   const [members, setMembers] = useState<Member[]>([]);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
-
-  const [demoStaff, setDemoStaff] = useState<{ id: string; fullName: string; role: string; phoneNo: string; facilityName: string }[]>([]);
-  const [demoPatients, setDemoPatients] = useState<{ id: string; fullName: string; phoneNo: string; dob: string; careStatus: string; villageName: string }[]>([]);
-  const [demoOn, setDemoOn] = useState(false);
+  const [demo, setDemo] = useState<DemoState>({ enabled: false, staff: [], patients: [] });
 
   useEffect(() => {
-    fetch('/api/auth/demo-accounts')
+    const controller = new AbortController();
+    fetch('/api/auth/demo-accounts', { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.enabled) {
-          setDemoOn(true);
-          setDemoStaff(d.staff ?? []);
-          setDemoPatients(d.patients ?? []);
+          setDemo({
+            enabled: true,
+            staff: d.staff ?? [],
+            patients: d.patients ?? [],
+          });
         }
       })
       .catch(() => {});
+    return () => controller.abort();
   }, []);
 
   async function doStaffLogin(e: React.FormEvent) {
@@ -135,12 +143,13 @@ function LoginForm() {
   }
 
   return (
-    <div className="max-w-lg mx-auto my-10 p-6 bg-white border rounded">
+    <main className="max-w-lg mx-auto my-10 p-6 bg-white border rounded">
       <h1 className="text-xl font-bold mb-4">HealthBuddy Login</h1>
 
       <div className="flex gap-2 mb-4 text-sm">
         <button
           type="button"
+          aria-pressed={tab === 'staff'}
           onClick={() => {
             setTab('staff');
             setErr('');
@@ -151,6 +160,7 @@ function LoginForm() {
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'patient'}
           onClick={() => {
             setTab('patient');
             setErr('');
@@ -161,13 +171,14 @@ function LoginForm() {
         </button>
       </div>
 
-      {err && <div className="mb-3 p-2 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{err}</div>}
+      {err && <div role="alert" className="mb-3 p-2 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{err}</div>}
 
       {tab === 'staff' ? (
         <form onSubmit={doStaffLogin} className="space-y-3 text-sm">
           <div>
-            <label className="block mb-1 font-medium">Phone No</label>
+            <label htmlFor={`${uid}-staff-phone`} className="block mb-1 font-medium">Phone No</label>
             <input
+              id={`${uid}-staff-phone`}
               type="text"
               value={staffPhone}
               onChange={(e) => setStaffPhone(e.target.value)}
@@ -177,8 +188,9 @@ function LoginForm() {
             />
           </div>
           <div>
-            <label className="block mb-1 font-medium">Password</label>
+            <label htmlFor={`${uid}-staff-pass`} className="block mb-1 font-medium">Password</label>
             <input
+              id={`${uid}-staff-pass`}
               type="password"
               value={staffPass}
               onChange={(e) => setStaffPass(e.target.value)}
@@ -194,8 +206,9 @@ function LoginForm() {
         <div className="space-y-3 text-sm">
           <form onSubmit={doPatientLookup} className="space-y-3">
             <div>
-              <label className="block mb-1 font-medium">Phone No</label>
+              <label htmlFor={`${uid}-pt-phone`} className="block mb-1 font-medium">Phone No</label>
               <input
+                id={`${uid}-pt-phone`}
                 type="text"
                 value={ptPhone}
                 onChange={(e) => setPtPhone(e.target.value)}
@@ -205,8 +218,9 @@ function LoginForm() {
               />
             </div>
             <div>
-              <label className="block mb-1 font-medium">DOB (optional if shared phone)</label>
+              <label htmlFor={`${uid}-pt-dob`} className="block mb-1 font-medium">DOB (optional if shared phone)</label>
               <input
+                id={`${uid}-pt-dob`}
                 type="date"
                 value={ptDob}
                 onChange={(e) => setPtDob(e.target.value)}
@@ -241,11 +255,11 @@ function LoginForm() {
         </div>
       )}
 
-      {demoOn && (
+      {demo.enabled && (
         <div className="mt-6 border-t pt-4">
           <p className="text-xs font-bold text-slate-500 uppercase mb-2">Demo Quick Login</p>
           <div className="flex flex-wrap gap-2 mb-3">
-            {demoStaff.map((s) => (
+            {demo.staff.map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -258,7 +272,7 @@ function LoginForm() {
             ))}
           </div>
           <div className="flex flex-wrap gap-2">
-            {demoPatients.map((p) => (
+            {demo.patients.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -272,7 +286,7 @@ function LoginForm() {
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 }
 
