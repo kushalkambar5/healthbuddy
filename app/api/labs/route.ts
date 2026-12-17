@@ -136,6 +136,7 @@ export async function GET(){
           fullName: p.fullName,
           age: calculateAge(p.dob),
           sex: p.sex,
+          phoneNo: p.phoneNo,
           villageName: p.villageName,
           careStatus: p.careStatus,
           hasHypertension: p.hasHypertension,
@@ -152,6 +153,7 @@ export async function GET(){
     return {
       ...l,
       patientName: p?.fullName ?? 'Unknown',
+      phoneNo: p?.phoneNo ?? '',
       villageName: p?.villageName ?? '',
       glucoseClassification: classifyStage2Glucose({
         fbsMgDl: l.fbsMgDl,
