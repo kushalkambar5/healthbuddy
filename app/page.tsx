@@ -2,13 +2,13 @@ import Link from 'next/link';
 
 export default function Home() {
   return (
-    <div>
-      <nav className="bg-black text-white flex items-center gap-4 h-14 px-6 justify-between">
+    <>
+      <header className="bg-black text-white flex items-center gap-4 h-14 px-6 justify-between">
         <span className="font-bold">HealthBuddy</span>
-        <div className="flex gap-4 text-sm">
+        <nav aria-label="Auth navigation" className="flex gap-4 text-sm">
           <Link href="/login">Login</Link>
-        </div>
-      </nav>
+        </nav>
+      </header>
       <main className="max-w-xl mx-auto mt-16 p-6 bg-white border rounded">
         <h1 className="text-2xl font-bold">HealthBuddy</h1>
         <p className="text-sm text-slate-600 mt-2">
@@ -23,6 +23,6 @@ export default function Home() {
           </Link>
         </div>
       </main>
-    </div>
+    </>
   );
 }
