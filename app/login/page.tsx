@@ -3,7 +3,6 @@
 import {Suspense,useEffect,useState} from 'react';
 import {signIn} from 'next-auth/react';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {fetchDemoAccounts} from '@/lib/auth/auth';
 import {getPortalPathForRole} from '@/lib/auth/roles';
 
 interface Member {
@@ -37,7 +36,8 @@ function LoginForm(){
 
   useEffect(() => {
     // load demo accounts if demo login is enabled in env
-    fetchDemoAccounts()
+    fetch('/api/auth/demo-accounts')
+      .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if(d?.enabled){
           setDemoOn(true);
