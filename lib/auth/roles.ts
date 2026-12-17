@@ -6,7 +6,7 @@ export function getPortalPathForRole(role: string): string{
         case 'MPW':
         case 'CHO':
             return '/aam';
-        case 'LAP_TECH':
+        case 'LAB_TECH':
             return '/lab';
         case 'MO':
             return '/mo';
