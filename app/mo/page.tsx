@@ -11,6 +11,7 @@ interface Queue2Row {
   fullName: string;
   age: number;
   sex: string;
+  phoneNo: string;
   villageName: string;
   fromFacilityName: string;
   urgencyTier: number;
@@ -93,7 +94,7 @@ export default function MoPage(){
                   </td>
                   <td className="p-3 font-medium">
                     {r.fullName} ({r.age}y {r.sex})
-                    <div className="text-xs text-slate-500">{r.referralCode}</div>
+                    <div className="text-xs text-slate-500">{r.phoneNo} · {r.referralCode}</div>
                   </td>
                   <td className="p-3">
                     {r.villageName}
@@ -105,13 +106,18 @@ export default function MoPage(){
                   </td>
                   <td className="p-3 max-w-xs">{r.reason}</td>
                   <td className="p-3 text-xs">{new Date(r.slaDueAt).toLocaleDateString()}</td>
-                  <td className="p-3">
-                    <Link
-                      href={`/mo/patients/${r.patientId}?referralId=${r.referralId}`}
-                      className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
-                    >
-                      Open Chart
-                    </Link>
+                  <td className="p-3 whitespace-nowrap">
+                    <div className="flex gap-1.5">
+                      <a href={`tel:${r.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                        Call
+                      </a>
+                      <Link
+                        href={`/mo/patients/${r.patientId}?referralId=${r.referralId}`}
+                        className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
+                      >
+                        Open Chart
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

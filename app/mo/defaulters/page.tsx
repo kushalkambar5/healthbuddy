@@ -189,6 +189,7 @@ export default function MoDefaultersPage(){
                   <span className="font-bold">{d.fullName}</span> ({d.age}y) · {d.villageName} · {d.phoneNo} · {d.daysOverdue} days overdue
                 </div>
                 <div className="flex gap-2">
+                  <a href={`tel:${d.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">Call</a>
                   <Link href={`/mo/patients/${d.patientId}`} className="border px-2.5 py-1 rounded text-xs">Chart</Link>
                   <button type="button" onClick={() => setOpenId(openId === d.taskId ? null : d.taskId)} className="bg-blue-600 text-white px-2.5 py-1 rounded text-xs">
                     Resolve

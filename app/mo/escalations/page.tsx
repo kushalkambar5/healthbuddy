@@ -9,6 +9,7 @@ interface EscalationRow {
   patientId: string;
   fullName: string;
   age: number;
+  phoneNo: string;
   villageName: string;
   sbp: number;
   dbp: number;
@@ -57,7 +58,10 @@ export default function MoEscalationsPage(){
             <tbody>
               {rows.map((e) => (
                 <tr key={e.visitId} className="border-b last:border-0">
-                  <td className="p-3 font-medium">{e.fullName} ({e.age}y)</td>
+                  <td className="p-3 font-medium">
+                    {e.fullName} ({e.age}y)
+                    <div className="text-xs text-slate-500">{e.phoneNo}</div>
+                  </td>
                   <td className="p-3">{e.villageName}</td>
                   <td className="p-3">{e.sbp}/{e.dbp} ({e.bpControlStatus})</td>
                   <td className="p-3">
@@ -69,10 +73,15 @@ export default function MoEscalationsPage(){
                     {e.hasRedFlagSymptoms && <div className="text-red-700">Red flag symptoms</div>}
                     {e.additionalDetails && <div className="text-slate-600">{e.additionalDetails}</div>}
                   </td>
-                  <td className="p-3">
-                    <Link href={`/mo/patients/${e.patientId}`} className="bg-blue-600 text-white px-3 py-1 rounded text-xs">
-                      Review
-                    </Link>
+                  <td className="p-3 whitespace-nowrap">
+                    <div className="flex gap-1.5">
+                      <a href={`tel:${e.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                        Call
+                      </a>
+                      <Link href={`/mo/patients/${e.patientId}`} className="bg-blue-600 text-white px-3 py-1 rounded text-xs">
+                        Review
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

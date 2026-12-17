@@ -9,6 +9,7 @@ interface PendingLab {
   fullName: string;
   age: number;
   sex: string;
+  phoneNo: string;
   villageName: string;
   latestScreening: {finalSbp: number; finalDbp: number; rbsMgDl: number} | null;
   openReferral: {id: string; referralCode: string; urgencyTier: number} | null;
@@ -19,6 +20,7 @@ interface OrganItem {
   fullName: string;
   age: number;
   sex: string;
+  phoneNo: string;
   villageName: string;
   surveillance: {kidneyDue: boolean; eyesDue: boolean; heartDue: boolean; footDue: boolean};
 }
@@ -26,6 +28,7 @@ interface OrganItem {
 interface RecentLab {
   id: string;
   patientName: string;
+  phoneNo: string;
   villageName: string;
   fbsMgDl: number | null;
   ppbsMgDl: number | null;
@@ -99,22 +102,30 @@ export default function LabPage(){
               <tbody>
                 {pending.map((p) => (
                   <tr key={p.patientId} className="border-b last:border-0">
-                    <td className="p-3 font-medium">{p.fullName} ({p.age}y {p.sex})</td>
+                    <td className="p-3 font-medium">
+                      {p.fullName} ({p.age}y {p.sex})
+                      <div className="text-xs text-slate-500">{p.phoneNo}</div>
+                    </td>
                     <td className="p-3">{p.villageName}</td>
                     <td className="p-3">{p.latestScreening ? `${p.latestScreening.finalSbp}/${p.latestScreening.finalDbp} · RBS ${p.latestScreening.rbsMgDl}` : '-'}</td>
                     <td className="p-3">{p.openReferral ? `${p.openReferral.referralCode} (T${p.openReferral.urgencyTier})` : '-'}</td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        onClick={() => setSel({
-                          patient: {id: p.patientId,fullName: p.fullName,age: p.age,sex: p.sex},
-                          referralId: p.openReferral?.id ?? null,
-                          mode: 'glucose',
-                        })}
-                        className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
-                      >
-                        Enter Lab
-                      </button>
+                    <td className="p-3 whitespace-nowrap">
+                      <div className="flex gap-1.5">
+                        <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                          Call
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSel({
+                            patient: {id: p.patientId,fullName: p.fullName,age: p.age,sex: p.sex},
+                            referralId: p.openReferral?.id ?? null,
+                            mode: 'glucose',
+                          })}
+                          className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
+                        >
+                          Enter Lab
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -149,20 +160,28 @@ export default function LabPage(){
                   ].filter(Boolean).join(', ');
                   return (
                     <tr key={o.patientId} className="border-b last:border-0">
-                      <td className="p-3 font-medium">{o.fullName} ({o.age}y)</td>
+                      <td className="p-3 font-medium">
+                        {o.fullName} ({o.age}y)
+                        <div className="text-xs text-slate-500">{o.phoneNo}</div>
+                      </td>
                       <td className="p-3">{o.villageName}</td>
                       <td className="p-3">{due}</td>
-                      <td className="p-3">
-                        <button
-                          type="button"
-                          onClick={() => setSel({
-                            patient: {id: o.patientId,fullName: o.fullName,age: o.age,sex: o.sex},
-                            mode: 'organ',
-                          })}
-                          className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
-                        >
-                          Update Workup
-                        </button>
+                      <td className="p-3 whitespace-nowrap">
+                        <div className="flex gap-1.5">
+                          <a href={`tel:${o.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                            Call
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setSel({
+                              patient: {id: o.patientId,fullName: o.fullName,age: o.age,sex: o.sex},
+                              mode: 'organ',
+                            })}
+                            className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
+                          >
+                            Update Workup
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -187,16 +206,27 @@ export default function LabPage(){
                   <th className="p-3">FBS / PPBS / HbA1c</th>
                   <th className="p-3">Creatinine</th>
                   <th className="p-3">Result</th>
+                  <th className="p-3">Call</th>
                 </tr>
               </thead>
               <tbody>
                 {recent.map((r) => (
                   <tr key={r.id} className="border-b last:border-0">
-                    <td className="p-3 font-medium">{r.patientName}</td>
+                    <td className="p-3 font-medium">
+                      {r.patientName}
+                      {r.phoneNo && <div className="text-xs text-slate-500">{r.phoneNo}</div>}
+                    </td>
                     <td className="p-3">{r.villageName}</td>
                     <td className="p-3">{r.fbsMgDl ?? '-'} / {r.ppbsMgDl ?? '-'} / {r.hba1cPct ?? '-'}</td>
                     <td className="p-3">{r.serumCreatinineMgDl ?? '-'}</td>
                     <td className="p-3">{r.glucoseClassification?.label}</td>
+                    <td className="p-3">
+                      {r.phoneNo && (
+                        <a href={`tel:${r.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                          Call
+                        </a>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
