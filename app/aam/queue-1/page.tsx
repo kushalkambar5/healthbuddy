@@ -22,30 +22,35 @@ interface Q1Row {
 export default function AamQueue1Page() {
   const [queue, setQueue] = useState<Q1Row[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/queues/screening')
-      .then((r) => r.json())
-      .then((d) => {
-        if (active) setQueue(d.queue ?? []);
+    const controller = new AbortController();
+    fetch('/api/queues/screening', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load Queue 1');
+        return r.json();
+      })
+      .then((d) => setQueue(d.queue ?? []))
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load screening queue');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h1 className="text-xl font-bold">Queue 1: Screening List ({queue.length})</h1>
           <Link href="/aam" className="text-sm underline text-blue-600">Back</Link>
         </div>
+
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
 
         <div className="bg-white border rounded overflow-x-auto">
           <table className="w-full text-sm text-left">
@@ -106,6 +111,6 @@ export default function AamQueue1Page() {
           </table>
         </div>
       </main>
-    </div>
+    </>
   );
 }

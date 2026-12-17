@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Navbar } from '@/components/Navbar';
@@ -15,7 +15,19 @@ interface PatientInfo {
   careStatus: string;
 }
 
+const INITIAL_VITALS = {
+  sbp1: '',
+  dbp1: '',
+  sbp2: '',
+  dbp2: '',
+  pulseBpm: '',
+  rbsMgDl: '',
+  hasEmergency: false,
+  notes: '',
+};
+
 function ScreeningForm() {
+  const uid = useId();
   const params = useParams<{ patientId: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -23,26 +35,24 @@ function ScreeningForm() {
   const cbacId = searchParams.get('cbacId');
 
   const [pt, setPt] = useState<PatientInfo | null>(null);
-  const [sbp1, setSbp1] = useState('');
-  const [dbp1, setDbp1] = useState('');
-  const [sbp2, setSbp2] = useState('');
-  const [dbp2, setDbp2] = useState('');
-  const [pulseBpm, setPulseBpm] = useState('');
-  const [rbsMgDl, setRbsMgDl] = useState('');
-  const [hasEmergency, setHasEmergency] = useState(false);
-  const [notes, setNotes] = useState('');
+  const [vitals, setVitals] = useState(INITIAL_VITALS);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false);
 
   useEffect(() => {
-    fetch(`/api/patients/${patientId}`)
-      .then((r) => r.json())
-      .then((d) => setPt(d.patient ?? null))
+    const controller = new AbortController();
+    fetch(`/api/patients/${patientId}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setPt(d?.patient ?? null))
       .catch(() => {});
+    return () => controller.abort();
   }, [patientId]);
 
-  const needRepeat = (Number(sbp1) >= 140 || Number(dbp1) >= 90) && sbp1 !== '' && dbp1 !== '';
+  const needRepeat =
+    (Number(vitals.sbp1) >= 140 || Number(vitals.dbp1) >= 90) &&
+    vitals.sbp1 !== '' &&
+    vitals.dbp1 !== '';
 
   async function saveScreening(e: React.FormEvent) {
     e.preventDefault();
@@ -57,14 +67,14 @@ function ScreeningForm() {
         body: JSON.stringify({
           patientId,
           cbacAssessmentId: cbacId || null,
-          sbp1: Number(sbp1),
-          dbp1: Number(dbp1),
-          sbp2: needRepeat && sbp2 ? Number(sbp2) : null,
-          dbp2: needRepeat && dbp2 ? Number(dbp2) : null,
-          pulseBpm: pulseBpm ? Number(pulseBpm) : null,
-          rbsMgDl: Number(rbsMgDl),
-          hasEmergencySymptoms: hasEmergency,
-          notes: notes.trim() || null,
+          sbp1: Number(vitals.sbp1),
+          dbp1: Number(vitals.dbp1),
+          sbp2: needRepeat && vitals.sbp2 ? Number(vitals.sbp2) : null,
+          dbp2: needRepeat && vitals.dbp2 ? Number(vitals.dbp2) : null,
+          pulseBpm: vitals.pulseBpm ? Number(vitals.pulseBpm) : null,
+          rbsMgDl: Number(vitals.rbsMgDl),
+          hasEmergencySymptoms: vitals.hasEmergency,
+          notes: vitals.notes.trim() || null,
         }),
       });
       const data = await res.json();
@@ -83,7 +93,7 @@ function ScreeningForm() {
   }
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-3xl mx-auto p-6 space-y-5">
         <div className="flex items-center justify-between no-print">
@@ -97,17 +107,17 @@ function ScreeningForm() {
           </div>
         )}
 
-        {err && <div className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{err}</div>}
+        {err && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{err}</div>}
 
         <form onSubmit={saveScreening} className="bg-white border p-5 rounded space-y-4 text-sm">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block mb-1 font-medium">SBP 1 (mmHg) *</label>
-              <input type="number" value={sbp1} onChange={(e) => setSbp1(e.target.value)} className="w-full border p-2 rounded" required />
+              <label htmlFor={`${uid}-sbp1`} className="block mb-1 font-medium">SBP 1 (mmHg) *</label>
+              <input id={`${uid}-sbp1`} type="number" value={vitals.sbp1} onChange={(e) => setVitals((v) => ({ ...v, sbp1: e.target.value }))} className="w-full border p-2 rounded" required />
             </div>
             <div>
-              <label className="block mb-1 font-medium">DBP 1 (mmHg) *</label>
-              <input type="number" value={dbp1} onChange={(e) => setDbp1(e.target.value)} className="w-full border p-2 rounded" required />
+              <label htmlFor={`${uid}-dbp1`} className="block mb-1 font-medium">DBP 1 (mmHg) *</label>
+              <input id={`${uid}-dbp1`} type="number" value={vitals.dbp1} onChange={(e) => setVitals((v) => ({ ...v, dbp1: e.target.value }))} className="w-full border p-2 rounded" required />
             </div>
           </div>
 
@@ -118,12 +128,12 @@ function ScreeningForm() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block mb-1 font-medium">SBP 2 *</label>
-                  <input type="number" value={sbp2} onChange={(e) => setSbp2(e.target.value)} className="w-full border bg-white p-2 rounded" required />
+                  <label htmlFor={`${uid}-sbp2`} className="block mb-1 font-medium">SBP 2 *</label>
+                  <input id={`${uid}-sbp2`} type="number" value={vitals.sbp2} onChange={(e) => setVitals((v) => ({ ...v, sbp2: e.target.value }))} className="w-full border bg-white p-2 rounded" required />
                 </div>
                 <div>
-                  <label className="block mb-1 font-medium">DBP 2 *</label>
-                  <input type="number" value={dbp2} onChange={(e) => setDbp2(e.target.value)} className="w-full border bg-white p-2 rounded" required />
+                  <label htmlFor={`${uid}-dbp2`} className="block mb-1 font-medium">DBP 2 *</label>
+                  <input id={`${uid}-dbp2`} type="number" value={vitals.dbp2} onChange={(e) => setVitals((v) => ({ ...v, dbp2: e.target.value }))} className="w-full border bg-white p-2 rounded" required />
                 </div>
               </div>
             </div>
@@ -131,23 +141,23 @@ function ScreeningForm() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block mb-1 font-medium">Day-1 RBS (mg/dL) *</label>
-              <input type="number" value={rbsMgDl} onChange={(e) => setRbsMgDl(e.target.value)} className="w-full border p-2 rounded" required />
+              <label htmlFor={`${uid}-rbs`} className="block mb-1 font-medium">Day-1 RBS (mg/dL) *</label>
+              <input id={`${uid}-rbs`} type="number" value={vitals.rbsMgDl} onChange={(e) => setVitals((v) => ({ ...v, rbsMgDl: e.target.value }))} className="w-full border p-2 rounded" required />
             </div>
             <div>
-              <label className="block mb-1 font-medium">Pulse (bpm)</label>
-              <input type="number" value={pulseBpm} onChange={(e) => setPulseBpm(e.target.value)} className="w-full border p-2 rounded" />
+              <label htmlFor={`${uid}-pulse`} className="block mb-1 font-medium">Pulse (bpm)</label>
+              <input id={`${uid}-pulse`} type="number" value={vitals.pulseBpm} onChange={(e) => setVitals((v) => ({ ...v, pulseBpm: e.target.value }))} className="w-full border p-2 rounded" />
             </div>
           </div>
 
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={hasEmergency} onChange={(e) => setHasEmergency(e.target.checked)} />
+            <input type="checkbox" checked={vitals.hasEmergency} onChange={(e) => setVitals((v) => ({ ...v, hasEmergency: e.target.checked }))} />
             <span>Emergency red-flag symptoms (chest pain, vision loss, neuro deficit)</span>
           </label>
 
           <div>
-            <label className="block mb-1 font-medium">Notes</label>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} className="w-full border p-2 rounded" />
+            <label htmlFor={`${uid}-notes`} className="block mb-1 font-medium">Notes</label>
+            <textarea id={`${uid}-notes`} value={vitals.notes} onChange={(e) => setVitals((v) => ({ ...v, notes: e.target.value }))} rows={2} className="w-full border p-2 rounded" />
           </div>
 
           <button type="submit" disabled={saving} className="bg-blue-600 text-white px-4 py-2 rounded disabled:opacity-50 disabled:cursor-not-allowed">
@@ -155,7 +165,7 @@ function ScreeningForm() {
           </button>
         </form>
       </main>
-    </div>
+    </>
   );
 }
 
