@@ -7,7 +7,6 @@ export default function Home(){
         <span className="font-bold">HealthBuddy</span>
         <div className="flex gap-4 text-sm">
           <Link href="/login">Login</Link>
-          <Link href="/signup">Signup</Link>
         </div>
       </nav>
       <main className="max-w-xl mx-auto mt-16 p-6 bg-white border rounded">
