@@ -9,17 +9,17 @@ import {
   referrals,
   villages,
 } from '@/db/schema';
-import { parseJsonBody, resolveOpenDropoutTasks } from '@/lib/api';
+import { closeDropoutTasks } from '@/lib/api';
 import { assertPatientAccess, getCatchmentCondition, requireStaff } from '@/lib/auth/guard';
 import { classifyLabGlucose, determinePostLabOutcome, evaluateAnnualSurveillance } from '@/lib/clinical/rules';
-import { addHours, calculateAge, generateReferralCode, getEffectiveBp, groupByKey, indexFirstBy } from '@/lib/helpers';
+import { addHours, calculateAge, effectiveBp, firstBy, generateReferralCode, groupBy } from '@/lib/helpers';
 import { createLabSchema } from '@/lib/schemas';
 
 export async function GET() {
   const auth = await requireStaff(['ANM', 'MPW', 'CHO', 'LAB_TECH', 'MO']);
   if (!auth.ok) return auth.response;
 
-  const catchmentPts = await db
+  const catchmentPatients = await db
     .select({
       id: patients.id,
       fullName: patients.fullName,
@@ -37,8 +37,8 @@ export async function GET() {
     .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
     .where(getCatchmentCondition(auth.user));
 
-  const pIds = catchmentPts.map((p) => p.id);
-  if (pIds.length === 0) {
+  const patientIds = catchmentPatients.map((p) => p.id);
+  if (patientIds.length === 0) {
     return NextResponse.json({
       pendingStage2: [],
       preventiveTier5: [],
@@ -48,28 +48,28 @@ export async function GET() {
   }
 
   const [allScreenings, allRefs, allLabs] = await Promise.all([
-    db.select().from(initialScreenings).where(inArray(initialScreenings.patientId, pIds)).orderBy(desc(initialScreenings.screenedAt)),
-    db.select().from(referrals).where(and(inArray(referrals.patientId, pIds), inArray(referrals.status, ['PENDING', 'OVERDUE']))).orderBy(desc(referrals.createdAt)),
-    db.select().from(labConfirmations).where(inArray(labConfirmations.patientId, pIds)).orderBy(desc(labConfirmations.testedAt)),
+    db.select().from(initialScreenings).where(inArray(initialScreenings.patientId, patientIds)).orderBy(desc(initialScreenings.screenedAt)),
+    db.select().from(referrals).where(and(inArray(referrals.patientId, patientIds), inArray(referrals.status, ['PENDING', 'OVERDUE']))).orderBy(desc(referrals.createdAt)),
+    db.select().from(labConfirmations).where(inArray(labConfirmations.patientId, patientIds)).orderBy(desc(labConfirmations.testedAt)),
   ]);
 
-  const latestScrByPt = indexFirstBy(allScreenings, (s) => s.patientId);
-  const openRefByPt = indexFirstBy(allRefs, (r) => r.patientId);
-  const labsByPt = groupByKey(allLabs, (l) => l.patientId);
-  const ptMap = new Map(catchmentPts.map((p) => [p.id, p]));
+  const latestScreeningByPatient = firstBy(allScreenings, (s) => s.patientId);
+  const openReferralByPatient = firstBy(allRefs, (r) => r.patientId);
+  const labsByPatient = groupBy(allLabs, (l) => l.patientId);
+  const patientMap = new Map(catchmentPatients.map((p) => [p.id, p]));
 
   const pendingStage2 = [];
   const preventiveTier5 = [];
   const organWorkupPending = [];
 
-  for (const p of catchmentPts) {
-    const rawScr = latestScrByPt.get(p.id) ?? null;
-    const scr = rawScr ? { ...rawScr, ...getEffectiveBp(rawScr) } : null;
-    const openRef = openRefByPt.get(p.id) ?? null;
-    const pLabs = labsByPt.get(p.id) ?? [];
-    const latestLab = pLabs[0] ?? null;
+  for (const pt of catchmentPatients) {
+    const rawScr = latestScreeningByPatient.get(pt.id) ?? null;
+    const scr = rawScr ? { ...rawScr, ...effectiveBp(rawScr) } : null;
+    const openRef = openReferralByPatient.get(pt.id) ?? null;
+    const ptLabs = labsByPatient.get(pt.id) ?? [];
+    const latestLab = ptLabs[0] ?? null;
 
-    if (p.careStatus === 'SUSPECTED') {
+    if (pt.careStatus === 'SUSPECTED') {
       const needsConfirm =
         !latestLab ||
         (scr && latestLab.testedAt < scr.screenedAt) ||
@@ -77,13 +77,13 @@ export async function GET() {
 
       if (needsConfirm) {
         pendingStage2.push({
-          patientId: p.id,
-          fullName: p.fullName,
-          age: calculateAge(p.dob),
-          sex: p.sex,
-          phoneNo: p.phoneNo,
-          villageName: p.villageName,
-          aamFacilityName: p.aamFacilityName,
+          patientId: pt.id,
+          fullName: pt.fullName,
+          age: calculateAge(pt.dob),
+          sex: pt.sex,
+          phoneNo: pt.phoneNo,
+          villageName: pt.villageName,
+          aamFacilityName: pt.aamFacilityName,
           latestScreening: scr,
           openReferral: openRef,
           latestLab,
@@ -91,14 +91,14 @@ export async function GET() {
       }
     }
 
-    if (p.careStatus === 'PRE_DISEASE' || openRef?.urgencyTier === 5) {
+    if (pt.careStatus === 'PRE_DISEASE' || openRef?.urgencyTier === 5) {
       preventiveTier5.push({
-        patientId: p.id,
-        fullName: p.fullName,
-        age: calculateAge(p.dob),
-        sex: p.sex,
-        phoneNo: p.phoneNo,
-        villageName: p.villageName,
+        patientId: pt.id,
+        fullName: pt.fullName,
+        age: calculateAge(pt.dob),
+        sex: pt.sex,
+        phoneNo: pt.phoneNo,
+        villageName: pt.villageName,
         latestScreening: scr,
         latestLab: latestLab
           ? {
@@ -110,19 +110,19 @@ export async function GET() {
       });
     }
 
-    if (p.careStatus === 'ACTIVE_CARE' || (openRef && openRef.urgencyTier <= 4)) {
-      const surv = evaluateAnnualSurveillance(pLabs);
+    if (pt.careStatus === 'ACTIVE_CARE' || (openRef && openRef.urgencyTier <= 4)) {
+      const surv = evaluateAnnualSurveillance(ptLabs);
       if (surv.anyDue) {
         organWorkupPending.push({
-          patientId: p.id,
-          fullName: p.fullName,
-          age: calculateAge(p.dob),
-          sex: p.sex,
-          phoneNo: p.phoneNo,
-          villageName: p.villageName,
-          careStatus: p.careStatus,
-          hasHypertension: p.hasHypertension,
-          hasDiabetes: p.hasDiabetes,
+          patientId: pt.id,
+          fullName: pt.fullName,
+          age: calculateAge(pt.dob),
+          sex: pt.sex,
+          phoneNo: pt.phoneNo,
+          villageName: pt.villageName,
+          careStatus: pt.careStatus,
+          hasHypertension: pt.hasHypertension,
+          hasDiabetes: pt.hasDiabetes,
           surveillance: surv,
           latestLab,
         });
@@ -130,14 +130,14 @@ export async function GET() {
     }
   }
 
-  const recentLabs = allLabs.slice(0, 25).map((l) => {
-    const p = ptMap.get(l.patientId);
+  const recentLabs = allLabs.slice(0, 25).map((lab) => {
+    const pt = patientMap.get(lab.patientId);
     return {
-      ...l,
-      patientName: p?.fullName ?? 'Unknown',
-      phoneNo: p?.phoneNo ?? '',
-      villageName: p?.villageName ?? '',
-      glucoseClassification: classifyLabGlucose(l),
+      ...lab,
+      patientName: pt?.fullName ?? 'Unknown',
+      phoneNo: pt?.phoneNo ?? '',
+      villageName: pt?.villageName ?? '',
+      glucoseClassification: classifyLabGlucose(lab),
     };
   });
 
@@ -153,92 +153,105 @@ export async function POST(request: Request) {
   const auth = await requireStaff(['ANM', 'MPW', 'CHO', 'LAB_TECH', 'MO']);
   if (!auth.ok) return auth.response;
 
+  let body: unknown;
   try {
-    const parsed = await parseJsonBody(request, createLabSchema, 'Invalid lab values');
-    if (!parsed.ok) return parsed.response;
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON' }, { status: 400 });
+  }
 
-    const data = parsed.data;
-    const access = await assertPatientAccess(auth.user, data.patientId);
-    if (!access.ok) return access.response;
-    const pt = access.patient;
+  const parsed = createLabSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? 'Invalid lab measurements' },
+      { status: 400 },
+    );
+  }
 
-    const [latestScr] = await db
-      .select()
-      .from(initialScreenings)
-      .where(eq(initialScreenings.patientId, pt.id))
-      .orderBy(desc(initialScreenings.screenedAt))
-      .limit(1);
+  const labInput = parsed.data;
+  const access = await assertPatientAccess(auth.user, labInput.patientId);
+  if (!access.ok) return access.response;
+  const patient = access.patient;
 
-    const latestBp = latestScr ? getEffectiveBp(latestScr) : null;
-    const outcome = determinePostLabOutcome({
-      fbsMgDl: data.fbsMgDl ?? null,
-      ppbsMgDl: data.ppbsMgDl ?? null,
-      hba1cPct: data.hba1cPct ?? null,
-      confirmSbp: data.confirmSbp ?? null,
-      confirmDbp: data.confirmDbp ?? null,
-      latestScreeningSbp: latestBp?.finalSbp ?? null,
-      latestScreeningDbp: latestBp?.finalDbp ?? null,
-      hasEmergencySymptoms: data.hasEmergencySymptoms,
-    });
+  const [latestScr] = await db
+    .select()
+    .from(initialScreenings)
+    .where(eq(initialScreenings.patientId, patient.id))
+    .orderBy(desc(initialScreenings.screenedAt))
+    .limit(1);
 
-    const res = await db.transaction(async (tx) => {
+  const latestBp = latestScr ? effectiveBp(latestScr) : null;
+  const outcome = determinePostLabOutcome({
+    fbsMgDl: labInput.fbsMgDl ?? null,
+    ppbsMgDl: labInput.ppbsMgDl ?? null,
+    hba1cPct: labInput.hba1cPct ?? null,
+    confirmSbp: labInput.confirmSbp ?? null,
+    confirmDbp: labInput.confirmDbp ?? null,
+    latestScreeningSbp: latestBp?.finalSbp ?? null,
+    latestScreeningDbp: latestBp?.finalDbp ?? null,
+    hasEmergencySymptoms: labInput.hasEmergencySymptoms,
+  });
+
+  try {
+    const saved = await db.transaction(async (tx) => {
       const [lab] = await tx
         .insert(labConfirmations)
         .values({
-          patientId: pt.id,
-          referralId: data.referralId ?? null,
+          patientId: patient.id,
+          referralId: labInput.referralId ?? null,
           enteredBy: auth.user.id,
           facilityId: auth.user.facilityId,
-          fbsMgDl: data.fbsMgDl ?? null,
-          ppbsMgDl: data.ppbsMgDl ?? null,
-          hba1cPct: data.hba1cPct != null ? data.hba1cPct.toFixed(2) : null,
-          confirmSbp: data.confirmSbp ?? null,
-          confirmDbp: data.confirmDbp ?? null,
-          serumCreatinineMgDl: data.serumCreatinineMgDl != null ? data.serumCreatinineMgDl.toFixed(2) : null,
-          egfr: data.egfr != null ? data.egfr.toFixed(1) : null,
-          urineAlbuminPositive: data.urineAlbuminPositive ?? null,
-          lipidProfileDone: data.lipidProfileDone,
-          ecgDone: data.ecgDone,
-          eyeExamDone: data.eyeExamDone,
-          footExamDone: data.footExamDone,
-          notes: data.notes ?? null,
+          fbsMgDl: labInput.fbsMgDl ?? null,
+          ppbsMgDl: labInput.ppbsMgDl ?? null,
+          hba1cPct: labInput.hba1cPct != null ? labInput.hba1cPct.toFixed(2) : null,
+          confirmSbp: labInput.confirmSbp ?? null,
+          confirmDbp: labInput.confirmDbp ?? null,
+          serumCreatinineMgDl: labInput.serumCreatinineMgDl != null ? labInput.serumCreatinineMgDl.toFixed(2) : null,
+          egfr: labInput.egfr != null ? labInput.egfr.toFixed(1) : null,
+          urineAlbuminPositive: labInput.urineAlbuminPositive ?? null,
+          lipidProfileDone: labInput.lipidProfileDone,
+          ecgDone: labInput.ecgDone,
+          eyeExamDone: labInput.eyeExamDone,
+          footExamDone: labInput.footExamDone,
+          notes: labInput.notes ?? null,
         })
         .returning();
 
       let referral: typeof referrals.$inferSelect | null = null;
 
-      await resolveOpenDropoutTasks(tx, {
-        patientId: pt.id,
+      await closeDropoutTasks(tx, {
+        patientId: patient.id,
         taskTypes: ['PRE_DIAGNOSIS_OVERDUE'],
         resolvedBy: auth.user.id,
         outreachNotes: 'Completed Stage-2 lab / confirmatory checkup.',
       });
 
-      if (pt.careStatus !== 'ACTIVE_CARE') {
+      if (patient.careStatus !== 'ACTIVE_CARE') {
+        const now = new Date();
         await tx
           .update(patients)
-          .set({ careStatus: outcome.nextCareStatus, updatedAt: new Date() })
-          .where(eq(patients.id, pt.id));
+          .set({ careStatus: outcome.nextCareStatus, updatedAt: now })
+          .where(eq(patients.id, patient.id));
 
-        const existingOpenRefs = await tx
+        const openRefs = await tx
           .select()
           .from(referrals)
-          .where(and(eq(referrals.patientId, pt.id), inArray(referrals.status, ['PENDING', 'OVERDUE'])))
+          .where(and(eq(referrals.patientId, patient.id), inArray(referrals.status, ['PENDING', 'OVERDUE'])))
           .orderBy(desc(referrals.createdAt));
 
-        const primaryRef = existingOpenRefs[0] ?? null;
+        const primaryRef = openRefs[0] ?? null;
 
         if (outcome.routeToMoQueue2 && outcome.urgencyTier && outcome.slaDueAt) {
           if (primaryRef) {
             [referral] = await tx
               .update(referrals)
               .set({
-                targetFacilityId: pt.phcFacilityId,
+                targetFacilityId: patient.phcFacilityId,
                 urgencyTier: outcome.urgencyTier,
                 reason: outcome.reason,
                 slaDueAt: outcome.slaDueAt,
                 status: 'PENDING',
-                updatedAt: new Date(),
+                updatedAt: now,
               })
               .where(eq(referrals.id, primaryRef.id))
               .returning();
@@ -247,10 +260,10 @@ export async function POST(request: Request) {
               .insert(referrals)
               .values({
                 referralCode: generateReferralCode('HB-REF'),
-                patientId: pt.id,
+                patientId: patient.id,
                 screeningId: latestScr?.id ?? null,
                 fromFacilityId: auth.user.facilityId,
-                targetFacilityId: pt.phcFacilityId,
+                targetFacilityId: patient.phcFacilityId,
                 createdBy: auth.user.id,
                 urgencyTier: outcome.urgencyTier,
                 reason: outcome.reason,
@@ -260,32 +273,32 @@ export async function POST(request: Request) {
               .returning();
           }
         } else if (outcome.nextCareStatus === 'PRE_DISEASE') {
-          if (primaryRef) {
+          if (openRefs.length > 0) {
             await tx
               .update(referrals)
-              .set({ status: 'COMPLETED', completedAt: new Date(), updatedAt: new Date() })
-              .where(eq(referrals.id, primaryRef.id));
+              .set({ status: 'COMPLETED', completedAt: now, updatedAt: now })
+              .where(inArray(referrals.id, openRefs.map((r) => r.id)));
           }
           [referral] = await tx
             .insert(referrals)
             .values({
               referralCode: generateReferralCode('HB-PRE'),
-              patientId: pt.id,
+              patientId: patient.id,
               screeningId: latestScr?.id ?? null,
               fromFacilityId: auth.user.facilityId,
-              targetFacilityId: pt.aamFacilityId,
+              targetFacilityId: patient.aamFacilityId,
               createdBy: auth.user.id,
               urgencyTier: 5,
               reason: outcome.reason,
-              slaDueAt: outcome.slaDueAt ?? addHours(90 * 24),
+              slaDueAt: outcome.slaDueAt ?? addHours(90 * 24, now),
               status: 'PENDING',
             })
             .returning();
-        } else if (existingOpenRefs.length > 0) {
+        } else if (openRefs.length > 0) {
           await tx
             .update(referrals)
-            .set({ status: 'COMPLETED', completedAt: new Date(), updatedAt: new Date() })
-            .where(inArray(referrals.id, existingOpenRefs.map((r) => r.id)));
+            .set({ status: 'COMPLETED', completedAt: now, updatedAt: now })
+            .where(inArray(referrals.id, openRefs.map((r) => r.id)));
         }
       }
 
@@ -297,9 +310,9 @@ export async function POST(request: Request) {
       };
     });
 
-    return NextResponse.json(res, { status: 201 });
+    return NextResponse.json(saved, { status: 201 });
   } catch (err) {
-    console.error('Create lab error:', err);
-    return NextResponse.json({ error: 'Could not save lab result' }, { status: 500 });
+    console.error('Lab save failed:', err);
+    return NextResponse.json({ error: 'Failed to record lab result' }, { status: 500 });
   }
 }

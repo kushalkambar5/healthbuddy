@@ -1,34 +1,13 @@
-import { NextResponse } from 'next/server';
 import { and, eq, inArray } from 'drizzle-orm';
-import type { z } from 'zod';
-import { db } from '@/db';
+import type { db } from '@/db';
 import { cbacAssessments, dropoutTasks, referrals } from '@/db/schema';
 import { computeAgeScore, computeWaistScore, evaluateCbac, type SexType } from '@/lib/clinical/scoring';
 import { addHours, generateReferralCode } from '@/lib/helpers';
 
-export type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-export type DropoutTaskType = (typeof dropoutTasks.$inferSelect)['taskType'];
+type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type DropoutTaskType = (typeof dropoutTasks.$inferSelect)['taskType'];
 
-export async function parseJsonBody<T>(
-  request: Request,
-  schema: z.ZodType<T>,
-  fallbackError: string,
-): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
-  const body = await request.json();
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? fallbackError },
-        { status: 400 },
-      ),
-    };
-  }
-  return { ok: true, data: parsed.data };
-}
-
-export async function insertCbacWithRedFlagReferral(
+export async function recordCbac(
   tx: DbTx,
   input: {
     patientId: string;
@@ -56,7 +35,7 @@ export async function insertCbacWithRedFlagReferral(
     ? computeWaistScore(input.sex, input.cbac.waistCm)
     : (input.cbac.waistScore ?? 0);
 
-  const evalRes = evaluateCbac({
+  const scored = evaluateCbac({
     ageScore,
     tobaccoScore: input.cbac.tobaccoScore,
     alcoholScore: input.cbac.alcoholScore,
@@ -82,8 +61,8 @@ export async function insertCbacWithRedFlagReferral(
       partBRedFlag: input.cbac.partBRedFlag,
       partBSymptomsNotes: input.cbac.partBSymptomsNotes || null,
       additionalDetails: input.cbac.additionalDetails || null,
-      cbacScore: evalRes.totalScore,
-      isHighRisk: evalRes.isHighRisk,
+      cbacScore: scored.totalScore,
+      isHighRisk: scored.isHighRisk,
       screeningCompleted: false,
     })
     .returning();
@@ -111,7 +90,7 @@ export async function insertCbacWithRedFlagReferral(
   return { cbac, referral };
 }
 
-export async function resolveOpenDropoutTasks(
+export async function closeDropoutTasks(
   tx: DbTx,
   input: {
     patientId: string;

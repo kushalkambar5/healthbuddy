@@ -2,7 +2,26 @@ import { z } from 'zod';
 
 export const uuidSchema = z.string().uuid('Invalid UUID');
 
-export const createCbacFieldsSchema = z.object({
+export const CARE_STATUS_VALUES = [
+  'UNSCREENED',
+  'NORMAL',
+  'PRE_DISEASE',
+  'SUSPECTED',
+  'ACTIVE_CARE',
+  'TRANSFERRED',
+  'DECEASED',
+] as const;
+
+export const DROPOUT_STATUS_VALUES = ['OPEN', 'RE_ENGAGED', 'CLOSED'] as const;
+
+export const DROPOUT_TASK_TYPE_VALUES = [
+  'PRE_DIAGNOSIS_OVERDUE',
+  'DAY_31_60_ASHA',
+  'DAY_61_90_CHO_ANM',
+  'DAY_90_PLUS_MO_DEFAULTER',
+] as const;
+
+const cbacFieldsSchema = z.object({
   tobaccoScore: z.union([z.literal(0), z.literal(1), z.literal(2)]),
   alcoholScore: z.union([z.literal(0), z.literal(1)]),
   waistCm: z.number().min(40).max(220).nullable().optional(),
@@ -14,6 +33,12 @@ export const createCbacFieldsSchema = z.object({
   additionalDetails: z.string().max(1000).nullable().optional(),
 });
 
+const medicationItemSchema = z.object({
+  drug: z.string().trim().min(1).max(100),
+  dose: z.string().trim().min(1).max(50),
+  freq: z.string().trim().min(1).max(50),
+});
+
 export const createPatientSchema = z.object({
   fullName: z.string().trim().min(2).max(150),
   dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'DOB must be YYYY-MM-DD'),
@@ -23,12 +48,18 @@ export const createPatientSchema = z.object({
   householdCode: z.string().trim().max(50).nullable().optional(),
   villageId: uuidSchema,
   preferredLanguage: z.enum(['en', 'kn', 'mr']).default('en'),
-  cbac: createCbacFieldsSchema.optional(),
+  cbac: cbacFieldsSchema.optional(),
+});
+
+export const updatePatientSchema = z.object({
+  preferredLanguage: z.enum(['en', 'kn', 'mr']).optional(),
+  phoneNo: z.string().trim().regex(/^\d{10,15}$/, 'Phone number must be 10-15 digits').optional(),
+  abhaId: z.string().trim().max(30).nullable().optional(),
 });
 
 export const createCbacSchema = z.object({
   patientId: uuidSchema,
-}).merge(createCbacFieldsSchema);
+}).merge(cbacFieldsSchema);
 
 export const createScreeningSchema = z.object({
   patientId: uuidSchema,
@@ -41,16 +72,16 @@ export const createScreeningSchema = z.object({
   rbsMgDl: z.number().int().min(20).max(1000),
   hasEmergencySymptoms: z.boolean().default(false),
   notes: z.string().max(1000).nullable().optional(),
-}).superRefine((data, ctx) => {
-  if (data.dbp1 >= data.sbp1) {
+}).superRefine((vitals, ctx) => {
+  if (vitals.dbp1 >= vitals.sbp1) {
     ctx.addIssue({
       code: 'custom',
       message: 'DBP 1 must be strictly lower than SBP 1',
       path: ['dbp1'],
     });
   }
-  const hasSbp2 = data.sbp2 !== null && data.sbp2 !== undefined;
-  const hasDbp2 = data.dbp2 !== null && data.dbp2 !== undefined;
+  const hasSbp2 = vitals.sbp2 != null;
+  const hasDbp2 = vitals.dbp2 != null;
   if (hasSbp2 !== hasDbp2) {
     ctx.addIssue({
       code: 'custom',
@@ -58,7 +89,7 @@ export const createScreeningSchema = z.object({
       path: ['sbp2'],
     });
   }
-  if (hasSbp2 && hasDbp2 && data.dbp2! >= data.sbp2!) {
+  if (hasSbp2 && hasDbp2 && vitals.dbp2! >= vitals.sbp2!) {
     ctx.addIssue({
       code: 'custom',
       message: 'DBP 2 must be strictly lower than SBP 2',
@@ -66,10 +97,10 @@ export const createScreeningSchema = z.object({
     });
   }
   // Repeat BP required when reading 1 is >= 140/90
-  if ((data.sbp1 >= 140 || data.dbp1 >= 90) && (!hasSbp2 || !hasDbp2)) {
+  if ((vitals.sbp1 >= 140 || vitals.dbp1 >= 90) && (!hasSbp2 || !hasDbp2)) {
     ctx.addIssue({
       code: 'custom',
-      message: 'Mandatory repeat BP (SBP 2 & DBP 2 after 2-5 min rest) is required when reading 1 is >= 140/90 mmHg',
+      message: 'Repeat BP (SBP 2 & DBP 2 after 2-5 min rest) is required when reading 1 is >= 140/90 mmHg',
       path: ['sbp2'],
     });
   }
@@ -92,9 +123,9 @@ export const createLabSchema = z.object({
   footExamDone: z.boolean().default(false),
   hasEmergencySymptoms: z.boolean().default(false),
   notes: z.string().max(1000).nullable().optional(),
-}).superRefine((data, ctx) => {
-  const hasSbp = data.confirmSbp !== null && data.confirmSbp !== undefined;
-  const hasDbp = data.confirmDbp !== null && data.confirmDbp !== undefined;
+}).superRefine((lab, ctx) => {
+  const hasSbp = lab.confirmSbp != null;
+  const hasDbp = lab.confirmDbp != null;
   if (hasSbp !== hasDbp) {
     ctx.addIssue({
       code: 'custom',
@@ -102,7 +133,7 @@ export const createLabSchema = z.object({
       path: ['confirmSbp'],
     });
   }
-  if (hasSbp && hasDbp && data.confirmDbp! >= data.confirmSbp!) {
+  if (hasSbp && hasDbp && lab.confirmDbp! >= lab.confirmSbp!) {
     ctx.addIssue({
       code: 'custom',
       message: 'Confirmatory DBP must be strictly lower than SBP',
@@ -110,29 +141,23 @@ export const createLabSchema = z.object({
     });
   }
   const hasAny =
-    data.fbsMgDl != null ||
-    data.ppbsMgDl != null ||
-    data.hba1cPct != null ||
+    lab.fbsMgDl != null ||
+    lab.ppbsMgDl != null ||
+    lab.hba1cPct != null ||
     hasSbp ||
-    data.serumCreatinineMgDl != null ||
-    data.egfr != null ||
-    data.urineAlbuminPositive != null ||
-    data.lipidProfileDone ||
-    data.ecgDone ||
-    data.eyeExamDone ||
-    data.footExamDone;
+    lab.serumCreatinineMgDl != null ||
+    lab.egfr != null ||
+    lab.urineAlbuminPositive != null ||
+    lab.lipidProfileDone ||
+    lab.ecgDone ||
+    lab.eyeExamDone ||
+    lab.footExamDone;
   if (!hasAny) {
     ctx.addIssue({
       code: 'custom',
-      message: 'At least one lab or organ examination measurement is required',
+      message: 'Enter at least one lab value or organ exam check',
     });
   }
-});
-
-export const medicationItemSchema = z.object({
-  drug: z.string().trim().min(1).max(100),
-  dose: z.string().trim().min(1).max(50),
-  freq: z.string().trim().min(1).max(50),
 });
 
 export const createTreatmentPlanSchema = z.object({
@@ -146,11 +171,11 @@ export const createTreatmentPlanSchema = z.object({
   refillDays: z.union([z.literal(15), z.literal(30), z.literal(60), z.literal(90)]).default(30),
   nextFollowupDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   notes: z.string().max(1500).nullable().optional(),
-}).superRefine((data, ctx) => {
-  if (!data.diagnosisHtn && !data.diagnosisDm) {
+}).superRefine((plan, ctx) => {
+  if (!plan.diagnosisHtn && !plan.diagnosisDm) {
     ctx.addIssue({
       code: 'custom',
-      message: 'Must confirm Hypertension and/or Diabetes diagnosis',
+      message: 'Select Hypertension and/or Diabetes diagnosis',
       path: ['diagnosisHtn'],
     });
   }
@@ -168,20 +193,18 @@ export const createFollowupSchema = z.object({
   hasRedFlagSymptoms: z.boolean().default(false),
   medicineRefillIssuedDays: z.number().int().min(0).max(90).default(30),
   additionalDetails: z.string().max(1000).nullable().optional(),
-}).superRefine((data, ctx) => {
-  if (data.dbp >= data.sbp) {
+}).superRefine((visit, ctx) => {
+  if (visit.dbp >= visit.sbp) {
     ctx.addIssue({
       code: 'custom',
       message: 'DBP must be strictly lower than SBP',
       path: ['dbp'],
     });
   }
-  const hasType = data.glucoseType !== null && data.glucoseType !== undefined;
-  const hasVal = data.glucoseValueMgDl !== null && data.glucoseValueMgDl !== undefined;
-  if (hasType !== hasVal) {
+  if ((visit.glucoseType != null) !== (visit.glucoseValueMgDl != null)) {
     ctx.addIssue({
       code: 'custom',
-      message: 'Both glucose test type and value must be provided together',
+      message: 'Provide both glucose test type and reading together',
       path: ['glucoseValueMgDl'],
     });
   }
@@ -198,7 +221,7 @@ export const updateDropoutTaskSchema = z.object({
     'DECEASED_OR_OTHER',
   ]),
   outreachNotes: z.string().max(1500).nullable().optional(),
-  status: z.enum(['OPEN', 'RE_ENGAGED', 'CLOSED']).default('RE_ENGAGED'),
+  status: z.enum(DROPOUT_STATUS_VALUES).default('RE_ENGAGED'),
   updatePatientStatus: z.enum(['TRANSFERRED', 'DECEASED']).optional(),
 });
 

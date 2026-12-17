@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import bcrypt from 'bcryptjs';
 import { sql } from 'drizzle-orm';
+import { evaluateCbac } from '../lib/clinical/scoring';
+import { addDaysIso } from '../lib/helpers';
 import { db, pool } from './index';
 import {
   facilities,
@@ -17,12 +19,11 @@ import {
   dropoutTasks,
 } from './schema';
 
-const day = (n: number) => {
+const utcDay = (offset: number) => {
   const d = new Date();
-  d.setDate(d.getDate() + n);
+  d.setUTCDate(d.getUTCDate() + offset);
   return d;
 };
-const dayStr = (n: number) => day(n).toISOString().slice(0, 10);
 
 type Patient = typeof patients.$inferInsert;
 
@@ -150,9 +151,26 @@ async function seed() {
     ])
     .returning();
 
-  const cbac = (patient: { id: string }, by: Staff, age: number, scores: number[], waistCm: string, daysBack: number, done: boolean, extra = {}) => {
+  const cbac = (
+    patient: { id: string },
+    by: Staff,
+    age: number,
+    scores: [0 | 1 | 2, 0 | 1 | 2, 0 | 1, 0 | 1 | 2, 0 | 1, 0 | 2],
+    waistCm: string,
+    daysBack: number,
+    done: boolean,
+    extra: Partial<typeof cbacAssessments.$inferInsert> = {},
+  ) => {
     const [ageScore, tobaccoScore, alcoholScore, waistScore, physicalActivityScore, familyHistoryScore] = scores;
-    const cbacScore = scores.reduce((a, b) => a + b, 0);
+    const scored = evaluateCbac({
+      ageScore,
+      tobaccoScore,
+      alcoholScore,
+      waistScore,
+      physicalActivityScore,
+      familyHistoryScore,
+      partBRedFlag: Boolean(extra.partBRedFlag),
+    });
     return {
       patientId: patient.id,
       assessedBy: by.id,
@@ -164,10 +182,10 @@ async function seed() {
       physicalActivityScore,
       familyHistoryScore,
       waistCm,
-      cbacScore,
-      isHighRisk: cbacScore > 4,
+      cbacScore: scored.totalScore,
+      isHighRisk: scored.isHighRisk,
       screeningCompleted: done,
-      assessedAt: day(daysBack),
+      assessedAt: utcDay(daysBack),
       ...extra,
     };
   };
@@ -191,38 +209,38 @@ async function seed() {
   const [, scrPreHtn, scrStage2Pending, scrStage2Overdue, scrQ2Tier1, scrQ2Tier2Dual, scrQ2Tier3Dm, scrQ2Tier4Htn] = await db
     .insert(initialScreenings)
     .values([
-      { patientId: pNormal.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 114, dbp1: 74, pulseBpm: 72, rbsMgDl: 102, screenedAt: day(-9) },
-      { patientId: pPreHtn.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 132, dbp1: 84, pulseBpm: 76, rbsMgDl: 112, screenedAt: day(-11) },
-      { patientId: pStage2Pending.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 126, dbp1: 80, pulseBpm: 78, rbsMgDl: 174, notes: 'Instructed for 8-12 hr overnight fast for next-morning FBS & 2-hr PPBS', screenedAt: day(-2) },
-      { patientId: pStage2Overdue.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 130, dbp1: 82, pulseBpm: 80, rbsMgDl: 186, notes: 'Advised 8-12 hr overnight fast for morning FBS/PPBS at AAM', screenedAt: day(-12) },
-      { patientId: pQ2Tier1.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 192, dbp1: 116, sbp2: 186, dbp2: 114, pulseBpm: 96, rbsMgDl: 138, hasEmergencySymptoms: true, notes: 'Severe headache & blurred vision; emergency referral to PHC MO', screenedAt: day(-1) },
-      { patientId: pQ2Tier2Dual.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 158, dbp1: 98, sbp2: 154, dbp2: 96, pulseBpm: 84, rbsMgDl: 212, screenedAt: day(-3) },
-      { patientId: pQ2Tier3Dm.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 124, dbp1: 78, pulseBpm: 74, rbsMgDl: 195, screenedAt: day(-5) },
-      { patientId: pQ2Tier4Htn.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 150, dbp1: 96, sbp2: 146, dbp2: 94, pulseBpm: 79, rbsMgDl: 108, screenedAt: day(-4) },
-      { patientId: pActiveControlled.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 156, dbp1: 98, sbp2: 152, dbp2: 94, pulseBpm: 82, rbsMgDl: 218, screenedAt: day(-100) },
+      { patientId: pNormal.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 114, dbp1: 74, pulseBpm: 72, rbsMgDl: 102, screenedAt: utcDay(-9) },
+      { patientId: pPreHtn.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 132, dbp1: 84, pulseBpm: 76, rbsMgDl: 112, screenedAt: utcDay(-11) },
+      { patientId: pStage2Pending.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 126, dbp1: 80, pulseBpm: 78, rbsMgDl: 174, notes: 'Instructed for 8-12 hr overnight fast for next-morning FBS & 2-hr PPBS', screenedAt: utcDay(-2) },
+      { patientId: pStage2Overdue.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 130, dbp1: 82, pulseBpm: 80, rbsMgDl: 186, notes: 'Advised 8-12 hr overnight fast for morning FBS/PPBS at AAM', screenedAt: utcDay(-12) },
+      { patientId: pQ2Tier1.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 192, dbp1: 116, sbp2: 186, dbp2: 114, pulseBpm: 96, rbsMgDl: 138, hasEmergencySymptoms: true, notes: 'Severe headache & blurred vision; emergency referral to PHC MO', screenedAt: utcDay(-1) },
+      { patientId: pQ2Tier2Dual.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 158, dbp1: 98, sbp2: 154, dbp2: 96, pulseBpm: 84, rbsMgDl: 212, screenedAt: utcDay(-3) },
+      { patientId: pQ2Tier3Dm.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 124, dbp1: 78, pulseBpm: 74, rbsMgDl: 195, screenedAt: utcDay(-5) },
+      { patientId: pQ2Tier4Htn.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 150, dbp1: 96, sbp2: 146, dbp2: 94, pulseBpm: 79, rbsMgDl: 108, screenedAt: utcDay(-4) },
+      { patientId: pActiveControlled.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 156, dbp1: 98, sbp2: 152, dbp2: 94, pulseBpm: 82, rbsMgDl: 218, screenedAt: utcDay(-100) },
     ])
     .returning();
 
   await db.insert(labConfirmations).values([
-    { patientId: pQ2Tier2Dual.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 148, ppbsMgDl: 236, hba1cPct: '7.80', confirmSbp: 152, confirmDbp: 94, serumCreatinineMgDl: '1.05', egfr: '74.0', urineAlbuminPositive: false, lipidProfileDone: true, ecgDone: true, footExamDone: true, testedAt: day(-1) },
-    { patientId: pQ2Tier3Dm.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 142, ppbsMgDl: 224, hba1cPct: '7.40', confirmSbp: 122, confirmDbp: 78, testedAt: day(-2) },
-    { patientId: pQ2Tier4Htn.id, enteredBy: choSneha.id, facilityId: aamMutaga.id, fbsMgDl: 94, ppbsMgDl: 126, confirmSbp: 146, confirmDbp: 94, testedAt: day(-2) },
-    { patientId: pActiveControlled.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 138, ppbsMgDl: 210, hba1cPct: '7.20', serumCreatinineMgDl: '0.95', egfr: '82.0', urineAlbuminPositive: false, lipidProfileDone: true, ecgDone: true, eyeExamDone: true, footExamDone: true, testedAt: day(-90) },
+    { patientId: pQ2Tier2Dual.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 148, ppbsMgDl: 236, hba1cPct: '7.80', confirmSbp: 152, confirmDbp: 94, serumCreatinineMgDl: '1.05', egfr: '74.0', urineAlbuminPositive: false, lipidProfileDone: true, ecgDone: true, footExamDone: true, testedAt: utcDay(-1) },
+    { patientId: pQ2Tier3Dm.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 142, ppbsMgDl: 224, hba1cPct: '7.40', confirmSbp: 122, confirmDbp: 78, testedAt: utcDay(-2) },
+    { patientId: pQ2Tier4Htn.id, enteredBy: choSneha.id, facilityId: aamMutaga.id, fbsMgDl: 94, ppbsMgDl: 126, confirmSbp: 146, confirmDbp: 94, testedAt: utcDay(-2) },
+    { patientId: pActiveControlled.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 138, ppbsMgDl: 210, hba1cPct: '7.20', serumCreatinineMgDl: '0.95', egfr: '82.0', urineAlbuminPositive: false, lipidProfileDone: true, ecgDone: true, eyeExamDone: true, footExamDone: true, testedAt: utcDay(-90) },
     // Tested >365 days ago so annual organ checks register as overdue
-    { patientId: pDropout31_60.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 92, ppbsMgDl: 124, serumCreatinineMgDl: '1.10', egfr: '71.0', urineAlbuminPositive: false, lipidProfileDone: true, testedAt: day(-400) },
+    { patientId: pDropout31_60.id, enteredBy: labPrakash.id, facilityId: phc.id, fbsMgDl: 92, ppbsMgDl: 124, serumCreatinineMgDl: '1.10', egfr: '71.0', urineAlbuminPositive: false, lipidProfileDone: true, testedAt: utcDay(-400) },
   ]);
 
   const refs = await db
     .insert(referrals)
     .values([
-      { referralCode: 'HB-REF-2026-0001', patientId: pQueueRedFlag.id, cbacAssessmentId: cbacRedFlag.id, fromFacilityId: aamMutaga.id, targetFacilityId: phc.id, createdBy: ashaLakshmi.id, urgencyTier: 2, reason: 'CBAC Part B Red Flag: Exertional chest tightness & breathlessness', slaDueAt: day(1) },
-      { referralCode: 'HB-REF-2026-0002', patientId: pPreHtn.id, screeningId: scrPreHtn.id, fromFacilityId: aamMutaga.id, targetFacilityId: aamMutaga.id, createdBy: choSneha.id, urgencyTier: 5, reason: 'Prehypertension (132/84 mmHg): AAM lifestyle counselling & 3-6 month re-check', slaDueAt: day(90) },
-      { referralCode: 'HB-REF-2026-0003', patientId: pStage2Pending.id, screeningId: scrStage2Pending.id, fromFacilityId: aamMutaga.id, targetFacilityId: aamMutaga.id, createdBy: anmSavita.id, urgencyTier: 4, reason: 'Day-1 RBS 174 mg/dL: Stage-2 morning FBS + 2-hr PPBS confirmation', slaDueAt: day(5) },
-      { referralCode: 'HB-REF-2026-0004', patientId: pStage2Overdue.id, screeningId: scrStage2Overdue.id, fromFacilityId: aamMutaga.id, targetFacilityId: aamMutaga.id, createdBy: anmSavita.id, urgencyTier: 4, reason: 'Day-1 RBS 186 mg/dL: overdue for Stage-2 morning FBS/PPBS', slaDueAt: day(-5), status: 'OVERDUE' },
-      { referralCode: 'HB-REF-2026-0005', patientId: pQ2Tier1.id, screeningId: scrQ2Tier1.id, fromFacilityId: aamSambra.id, targetFacilityId: phc.id, createdBy: mpwRamesh.id, urgencyTier: 1, reason: 'EMERGENCY Grade 3 BP (186/114) with severe headache & blurred vision', slaDueAt: day(0) },
-      { referralCode: 'HB-REF-2026-0006', patientId: pQ2Tier2Dual.id, screeningId: scrQ2Tier2Dual.id, fromFacilityId: aamMutaga.id, targetFacilityId: phc.id, createdBy: choSneha.id, urgencyTier: 2, reason: 'Dual High Confirmed: BP 152/94 + FBS 148 / PPBS 236 (HbA1c 7.8%)', slaDueAt: day(1) },
-      { referralCode: 'HB-REF-2026-0007', patientId: pQ2Tier3Dm.id, screeningId: scrQ2Tier3Dm.id, fromFacilityId: aamSambra.id, targetFacilityId: phc.id, createdBy: mpwRamesh.id, urgencyTier: 3, reason: 'Confirmed Diabetes (FBS 142 / PPBS 224) with BP 122/78', slaDueAt: day(3) },
-      { referralCode: 'HB-REF-2026-0008', patientId: pQ2Tier4Htn.id, screeningId: scrQ2Tier4Htn.id, fromFacilityId: aamMutaga.id, targetFacilityId: phc.id, createdBy: anmSavita.id, urgencyTier: 4, reason: 'Persistent Grade 1 BP (146/94 on repeat clinic day) with normal glucose', slaDueAt: day(5) },
+      { referralCode: 'HB-REF-2026-0001', patientId: pQueueRedFlag.id, cbacAssessmentId: cbacRedFlag.id, fromFacilityId: aamMutaga.id, targetFacilityId: phc.id, createdBy: ashaLakshmi.id, urgencyTier: 2, reason: 'CBAC Part B Red Flag: Exertional chest tightness & breathlessness', slaDueAt: utcDay(1) },
+      { referralCode: 'HB-REF-2026-0002', patientId: pPreHtn.id, screeningId: scrPreHtn.id, fromFacilityId: aamMutaga.id, targetFacilityId: aamMutaga.id, createdBy: choSneha.id, urgencyTier: 5, reason: 'Prehypertension (132/84 mmHg): AAM lifestyle counselling & 3-6 month re-check', slaDueAt: utcDay(90) },
+      { referralCode: 'HB-REF-2026-0003', patientId: pStage2Pending.id, screeningId: scrStage2Pending.id, fromFacilityId: aamMutaga.id, targetFacilityId: aamMutaga.id, createdBy: anmSavita.id, urgencyTier: 4, reason: 'Day-1 RBS 174 mg/dL: Stage-2 morning FBS + 2-hr PPBS confirmation', slaDueAt: utcDay(5) },
+      { referralCode: 'HB-REF-2026-0004', patientId: pStage2Overdue.id, screeningId: scrStage2Overdue.id, fromFacilityId: aamMutaga.id, targetFacilityId: aamMutaga.id, createdBy: anmSavita.id, urgencyTier: 4, reason: 'Day-1 RBS 186 mg/dL: overdue for Stage-2 morning FBS/PPBS', slaDueAt: utcDay(-5), status: 'OVERDUE' },
+      { referralCode: 'HB-REF-2026-0005', patientId: pQ2Tier1.id, screeningId: scrQ2Tier1.id, fromFacilityId: aamSambra.id, targetFacilityId: phc.id, createdBy: mpwRamesh.id, urgencyTier: 1, reason: 'EMERGENCY Grade 3 BP (186/114) with severe headache & blurred vision', slaDueAt: utcDay(0) },
+      { referralCode: 'HB-REF-2026-0006', patientId: pQ2Tier2Dual.id, screeningId: scrQ2Tier2Dual.id, fromFacilityId: aamMutaga.id, targetFacilityId: phc.id, createdBy: choSneha.id, urgencyTier: 2, reason: 'Dual High Confirmed: BP 152/94 + FBS 148 / PPBS 236 (HbA1c 7.8%)', slaDueAt: utcDay(1) },
+      { referralCode: 'HB-REF-2026-0007', patientId: pQ2Tier3Dm.id, screeningId: scrQ2Tier3Dm.id, fromFacilityId: aamSambra.id, targetFacilityId: phc.id, createdBy: mpwRamesh.id, urgencyTier: 3, reason: 'Confirmed Diabetes (FBS 142 / PPBS 224) with BP 122/78', slaDueAt: utcDay(3) },
+      { referralCode: 'HB-REF-2026-0008', patientId: pQ2Tier4Htn.id, screeningId: scrQ2Tier4Htn.id, fromFacilityId: aamMutaga.id, targetFacilityId: phc.id, createdBy: anmSavita.id, urgencyTier: 4, reason: 'Persistent Grade 1 BP (146/94 on repeat clinic day) with normal glucose', slaDueAt: utcDay(5) },
     ])
     .returning();
 
@@ -231,24 +249,24 @@ async function seed() {
   const [planControlled, planSpouse, planEscalated, planDropout31, planDropout61, planDefaulter90] = await db
     .insert(treatmentPlans)
     .values([
-      { patientId: pActiveControlled.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [telmisartan, amlodipine, metformin], nextFollowupDueDate: dayStr(3), notes: 'Dual HTN+DM target <130/80 mmHg. Routine refills at AAM Mutaga.', startedAt: day(-90) },
-      { patientId: pSharedPhoneSpouse.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, medications: [amlodipine], nextFollowupDueDate: dayStr(12), notes: 'Low-salt diet advised; collects refill with spouse at AAM Mutaga.', startedAt: day(-60) },
-      { patientId: pActiveEscalated.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [amlodipine, metformin, { drug: 'Glimepiride', dose: '1 mg', freq: 'OD (Before Breakfast)' }], nextFollowupDueDate: dayStr(20), notes: 'Monitor for pedal edema or dizziness.', startedAt: day(-45) },
-      { patientId: pDropout31_60.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, medications: [amlodipine], nextFollowupDueDate: dayStr(-15), startedAt: day(-75) },
-      { patientId: pDropout61_90.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [metformin], nextFollowupDueDate: dayStr(-45), startedAt: day(-105) },
-      { patientId: pDefaulter90Plus.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [telmisartan, { drug: 'Metformin', dose: '1000 mg', freq: 'BD (After Meals)' }], nextFollowupDueDate: dayStr(-78), startedAt: day(-140) },
+      { patientId: pActiveControlled.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [telmisartan, amlodipine, metformin], nextFollowupDueDate: addDaysIso(3), notes: 'Dual HTN+DM target <130/80 mmHg. Routine refills at AAM Mutaga.', startedAt: utcDay(-90) },
+      { patientId: pSharedPhoneSpouse.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, medications: [amlodipine], nextFollowupDueDate: addDaysIso(12), notes: 'Low-salt diet advised; collects refill with spouse at AAM Mutaga.', startedAt: utcDay(-60) },
+      { patientId: pActiveEscalated.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [amlodipine, metformin, { drug: 'Glimepiride', dose: '1 mg', freq: 'OD (Before Breakfast)' }], nextFollowupDueDate: addDaysIso(20), notes: 'Monitor for pedal edema or dizziness.', startedAt: utcDay(-45) },
+      { patientId: pDropout31_60.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, medications: [amlodipine], nextFollowupDueDate: addDaysIso(-15), startedAt: utcDay(-75) },
+      { patientId: pDropout61_90.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [metformin], nextFollowupDueDate: addDaysIso(-45), startedAt: utcDay(-105) },
+      { patientId: pDefaulter90Plus.id, prescribedBy: moVikram.id, facilityId: phc.id, diagnosisHtn: true, diagnosisDm: true, bpTargetSbp: 130, bpTargetDbp: 80, medications: [telmisartan, { drug: 'Metformin', dose: '1000 mg', freq: 'BD (After Meals)' }], nextFollowupDueDate: addDaysIso(-78), startedAt: utcDay(-140) },
     ])
     .returning();
 
   await db.insert(routineFollowupVisits).values([
-    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 142, dbp: 88, pulseBpm: 78, glucoseType: 'FBS', glucoseValueMgDl: 132, medicationAdherence: 'REGULAR', bpControlStatus: 'UNCONTROLLED', glucoseControlStatus: 'UNCONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(-57), visitedAt: day(-87) },
-    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 128, dbp: 78, pulseBpm: 74, glucoseType: 'FBS', glucoseValueMgDl: 118, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', glucoseControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(-27), visitedAt: day(-57) },
-    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, recordedBy: anmSavita.id, facilityId: aamMutaga.id, sbp: 124, dbp: 76, pulseBpm: 72, glucoseType: 'FBS', glucoseValueMgDl: 112, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', glucoseControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(3), visitedAt: day(-27) },
-    { patientId: pSharedPhoneSpouse.id, treatmentPlanId: planSpouse.id, recordedBy: anmSavita.id, facilityId: aamMutaga.id, sbp: 132, dbp: 82, pulseBpm: 75, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(12), visitedAt: day(-18) },
-    { patientId: pActiveEscalated.id, treatmentPlanId: planEscalated.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 156, dbp: 96, pulseBpm: 88, glucoseType: 'PPBS', glucoseValueMgDl: 242, medicationAdherence: 'IRREGULAR', sideEffectsReported: true, bpControlStatus: 'UNCONTROLLED', glucoseControlStatus: 'UNCONTROLLED', escalatedToMo: true, medicineRefillIssuedDays: 15, nextFollowupDueDate: dayStr(20), additionalDetails: 'Patient reports ankle swelling and morning dizziness; skipped doses. Escalated to PHC MO for regimen review.', visitedAt: day(-2) },
-    { patientId: pDropout31_60.id, treatmentPlanId: planDropout31.id, recordedBy: anmSavita.id, facilityId: aamMutaga.id, sbp: 136, dbp: 86, pulseBpm: 76, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(-15), visitedAt: day(-45) },
-    { patientId: pDropout61_90.id, treatmentPlanId: planDropout61.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 126, dbp: 78, glucoseType: 'FBS', glucoseValueMgDl: 134, medicationAdherence: 'IRREGULAR', bpControlStatus: 'CONTROLLED', glucoseControlStatus: 'UNCONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(-45), visitedAt: day(-75) },
-    { patientId: pDefaulter90Plus.id, treatmentPlanId: planDefaulter90.id, recordedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp: 148, dbp: 92, glucoseType: 'RBS', glucoseValueMgDl: 228, medicationAdherence: 'STOPPED', bpControlStatus: 'UNCONTROLLED', glucoseControlStatus: 'UNCONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: dayStr(-78), visitedAt: day(-108) },
+    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 142, dbp: 88, pulseBpm: 78, glucoseType: 'FBS', glucoseValueMgDl: 132, medicationAdherence: 'REGULAR', bpControlStatus: 'UNCONTROLLED', glucoseControlStatus: 'UNCONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(-57), visitedAt: utcDay(-87) },
+    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 128, dbp: 78, pulseBpm: 74, glucoseType: 'FBS', glucoseValueMgDl: 118, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', glucoseControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(-27), visitedAt: utcDay(-57) },
+    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, recordedBy: anmSavita.id, facilityId: aamMutaga.id, sbp: 124, dbp: 76, pulseBpm: 72, glucoseType: 'FBS', glucoseValueMgDl: 112, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', glucoseControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(3), visitedAt: utcDay(-27) },
+    { patientId: pSharedPhoneSpouse.id, treatmentPlanId: planSpouse.id, recordedBy: anmSavita.id, facilityId: aamMutaga.id, sbp: 132, dbp: 82, pulseBpm: 75, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(12), visitedAt: utcDay(-18) },
+    { patientId: pActiveEscalated.id, treatmentPlanId: planEscalated.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 156, dbp: 96, pulseBpm: 88, glucoseType: 'PPBS', glucoseValueMgDl: 242, medicationAdherence: 'IRREGULAR', sideEffectsReported: true, bpControlStatus: 'UNCONTROLLED', glucoseControlStatus: 'UNCONTROLLED', escalatedToMo: true, medicineRefillIssuedDays: 15, nextFollowupDueDate: addDaysIso(20), additionalDetails: 'Patient reports ankle swelling and morning dizziness; skipped doses. Escalated to PHC MO for regimen review.', visitedAt: utcDay(-2) },
+    { patientId: pDropout31_60.id, treatmentPlanId: planDropout31.id, recordedBy: anmSavita.id, facilityId: aamMutaga.id, sbp: 136, dbp: 86, pulseBpm: 76, medicationAdherence: 'REGULAR', bpControlStatus: 'CONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(-15), visitedAt: utcDay(-45) },
+    { patientId: pDropout61_90.id, treatmentPlanId: planDropout61.id, recordedBy: choSneha.id, facilityId: aamMutaga.id, sbp: 126, dbp: 78, glucoseType: 'FBS', glucoseValueMgDl: 134, medicationAdherence: 'IRREGULAR', bpControlStatus: 'CONTROLLED', glucoseControlStatus: 'UNCONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(-45), visitedAt: utcDay(-75) },
+    { patientId: pDefaulter90Plus.id, treatmentPlanId: planDefaulter90.id, recordedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp: 148, dbp: 92, glucoseType: 'RBS', glucoseValueMgDl: 228, medicationAdherence: 'STOPPED', bpControlStatus: 'UNCONTROLLED', glucoseControlStatus: 'UNCONTROLLED', medicineRefillIssuedDays: 30, nextFollowupDueDate: addDaysIso(-78), visitedAt: utcDay(-108) },
   ]);
 
   await db.insert(dropoutTasks).values([
@@ -256,9 +274,9 @@ async function seed() {
     { patientId: pDropout31_60.id, treatmentPlanId: planDropout31.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 15 },
     { patientId: pDropout61_90.id, treatmentPlanId: planDropout61.id, taskType: 'DAY_61_90_CHO_ANM', assignedRole: 'CHO', assignedTo: choSneha.id, daysOverdue: 45 },
     { patientId: pDefaulter90Plus.id, treatmentPlanId: planDefaulter90.id, taskType: 'DAY_90_PLUS_MO_DEFAULTER', assignedRole: 'MO', assignedTo: moVikram.id, daysOverdue: 78 },
-    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 12, reasonCode: 'FELT_FINE', outreachNotes: 'Counselled family that BP/Sugar require lifelong tablets; visited AAM next day.', status: 'RE_ENGAGED', resolvedBy: ashaLakshmi.id, resolvedAt: day(-60) },
-    { patientId: pSharedPhoneSpouse.id, treatmentPlanId: planSpouse.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 9, reasonCode: 'MEDICINE_STOCKOUT', outreachNotes: 'Amlodipine 5mg temporarily out at AAM Mutaga; coordinated PHC refill.', status: 'RE_ENGAGED', resolvedBy: ashaLakshmi.id, resolvedAt: day(-20) },
-    { patientId: pActiveEscalated.id, treatmentPlanId: planEscalated.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 18, reasonCode: 'TRAVEL_OR_WAGE_LOSS', outreachNotes: 'Agricultural harvest timing conflict; shifted refill to morning AAM slot.', status: 'RE_ENGAGED', resolvedBy: ashaLakshmi.id, resolvedAt: day(-10) },
+    { patientId: pActiveControlled.id, treatmentPlanId: planControlled.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 12, reasonCode: 'FELT_FINE', outreachNotes: 'Counselled family that BP/Sugar require lifelong tablets; visited AAM next day.', status: 'RE_ENGAGED', resolvedBy: ashaLakshmi.id, resolvedAt: utcDay(-60) },
+    { patientId: pSharedPhoneSpouse.id, treatmentPlanId: planSpouse.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 9, reasonCode: 'MEDICINE_STOCKOUT', outreachNotes: 'Amlodipine 5mg temporarily out at AAM Mutaga; coordinated PHC refill.', status: 'RE_ENGAGED', resolvedBy: ashaLakshmi.id, resolvedAt: utcDay(-20) },
+    { patientId: pActiveEscalated.id, treatmentPlanId: planEscalated.id, taskType: 'DAY_31_60_ASHA', assignedRole: 'ASHA', assignedTo: ashaLakshmi.id, daysOverdue: 18, reasonCode: 'TRAVEL_OR_WAGE_LOSS', outreachNotes: 'Agricultural harvest timing conflict; shifted refill to morning AAM slot.', status: 'RE_ENGAGED', resolvedBy: ashaLakshmi.id, resolvedAt: utcDay(-10) },
   ]);
 
   console.log('Seed done: 1 PHC, 2 AAMs, 4 villages, 6 staff, 20 patients');

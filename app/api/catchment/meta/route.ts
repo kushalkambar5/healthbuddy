@@ -10,16 +10,16 @@ export async function GET() {
 
   const staff = auth.user;
 
-  const [myFacility] = await db
+  const [facility] = await db
     .select()
     .from(facilities)
     .where(eq(facilities.id, staff.facilityId))
     .limit(1);
 
-  const parentPhc = myFacility?.parentPhcId
-    ? (await db.select().from(facilities).where(eq(facilities.id, myFacility.parentPhcId)).limit(1))[0] ?? null
-    : myFacility?.type === 'PHC'
-      ? myFacility
+  const parentPhc = facility?.parentPhcId
+    ? (await db.select().from(facilities).where(eq(facilities.id, facility.parentPhcId)).limit(1))[0] ?? null
+    : facility?.type === 'PHC'
+      ? facility
       : null;
 
   let catchmentVillages: (typeof villages.$inferSelect)[] = [];
@@ -38,7 +38,7 @@ export async function GET() {
       .where(eq(villages.aamFacilityId, staff.facilityId))
       .orderBy(asc(villages.name));
   } else {
-    // LAB_TECH / MO see all villages under AAMs linked to this PHC
+    // LAB_TECH / MO cover every village under AAMs linked to their PHC
     const linkedAams = await db
       .select({ id: facilities.id })
       .from(facilities)
@@ -54,7 +54,7 @@ export async function GET() {
   }
 
   const villageIds = catchmentVillages.map((v) => v.id);
-  let stats: {
+  let villageStats: {
     villageId: string;
     villageName: string;
     aamFacilityId: string;
@@ -64,7 +64,7 @@ export async function GET() {
   }[] = [];
 
   if (villageIds.length > 0) {
-    const [assigns, pts] = await Promise.all([
+    const [assignments, ptRows] = await Promise.all([
       db
         .select({ villageId: staffVillageAssignments.villageId, staffId: staffVillageAssignments.staffId })
         .from(staffVillageAssignments)
@@ -75,30 +75,30 @@ export async function GET() {
         .where(inArray(patients.villageId, villageIds)),
     ]);
 
-    const workerSets = new Map<string, Set<string>>();
-    for (const a of assigns) {
-      const s = workerSets.get(a.villageId) ?? new Set<string>();
-      s.add(a.staffId);
-      workerSets.set(a.villageId, s);
+    const workersByVillage = new Map<string, Set<string>>();
+    for (const row of assignments) {
+      const set = workersByVillage.get(row.villageId) ?? new Set<string>();
+      set.add(row.staffId);
+      workersByVillage.set(row.villageId, set);
     }
 
-    const ptCounts = new Map<string, { total: number; active: number }>();
-    for (const p of pts) {
-      const c = ptCounts.get(p.villageId) ?? { total: 0, active: 0 };
-      c.total++;
-      if (p.careStatus === 'ACTIVE_CARE') c.active++;
-      ptCounts.set(p.villageId, c);
+    const countsByVillage = new Map<string, { total: number; active: number }>();
+    for (const pt of ptRows) {
+      const count = countsByVillage.get(pt.villageId) ?? { total: 0, active: 0 };
+      count.total++;
+      if (pt.careStatus === 'ACTIVE_CARE') count.active++;
+      countsByVillage.set(pt.villageId, count);
     }
 
-    stats = catchmentVillages.map((v) => {
-      const c = ptCounts.get(v.id);
+    villageStats = catchmentVillages.map((v) => {
+      const counts = countsByVillage.get(v.id);
       return {
         villageId: v.id,
         villageName: v.name,
         aamFacilityId: v.aamFacilityId,
-        workersCount: workerSets.get(v.id)?.size ?? 0,
-        registeredPeopleCount: c?.total ?? 0,
-        activeCareCount: c?.active ?? 0,
+        workersCount: workersByVillage.get(v.id)?.size ?? 0,
+        registeredPeopleCount: counts?.total ?? 0,
+        activeCareCount: counts?.active ?? 0,
       };
     });
   }
@@ -112,9 +112,9 @@ export async function GET() {
       facilityName: staff.facilityName,
       facilityType: staff.facilityType,
     },
-    facility: myFacility ?? null,
+    facility: facility ?? null,
     parentPhc,
     villages: catchmentVillages,
-    villageStats: stats,
+    villageStats,
   });
 }

@@ -2,13 +2,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { getPortalPathForRole } from '@/lib/auth/roles';
 
-const ROLE_RULES: { prefix: string; roles: string[] }[] = [
-  { prefix: '/asha', roles: ['ASHA'] },
-  { prefix: '/aam', roles: ['ANM', 'MPW', 'CHO'] },
-  { prefix: '/lab', roles: ['LAB_TECH'] },
-  { prefix: '/mo', roles: ['MO'] },
-  { prefix: '/patient', roles: ['PATIENT'] },
-];
+const PORTAL_ROLES: Record<string, string[]> = {
+  '/asha': ['ASHA'],
+  '/aam': ['ANM', 'MPW', 'CHO'],
+  '/lab': ['LAB_TECH'],
+  '/mo': ['MO'],
+  '/patient': ['PATIENT'],
+};
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -17,8 +17,11 @@ export async function proxy(request: NextRequest) {
     secret: process.env.NEXTAUTH_SECRET,
   });
 
-  const rule = ROLE_RULES.find((r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`));
-  if (rule) {
+  const portal = Object.keys(PORTAL_ROLES).find(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+
+  if (portal) {
     if (!token) {
       const loginUrl = new URL('/login', request.url);
       loginUrl.searchParams.set('callbackUrl', pathname);
@@ -26,7 +29,7 @@ export async function proxy(request: NextRequest) {
     }
 
     const role = String(token.role ?? '');
-    if (!rule.roles.includes(role)) {
+    if (!PORTAL_ROLES[portal].includes(role)) {
       return NextResponse.redirect(new URL(getPortalPathForRole(role), request.url));
     }
     return NextResponse.next();

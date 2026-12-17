@@ -8,7 +8,7 @@ export async function GET() {
     return NextResponse.json({ enabled: false, staff: [], patients: [] });
   }
 
-  const [staff, samplePatients] = await Promise.all([
+  const [staff, demoPatients] = await Promise.all([
     db
       .select({
         id: staffUsers.id,
@@ -38,6 +38,6 @@ export async function GET() {
   return NextResponse.json({
     enabled: true,
     staff,
-    patients: samplePatients,
+    patients: demoPatients,
   });
 }

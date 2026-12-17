@@ -1,6 +1,17 @@
 import { addHours } from '@/lib/helpers';
 
 export type SexType = 'MALE' | 'FEMALE' | 'OTHER';
+export type UrgencyTier = 1 | 2 | 3 | 4 | 5;
+
+type BpCategory = 'NORMAL' | 'PREHYPERTENSION' | 'GRADE_1' | 'GRADE_2' | 'GRADE_3';
+type Day1RbsCategory = 'HYPOGLYCEMIA' | 'NORMAL' | 'SUSPECTED' | 'HIGH_SUSPICION';
+type DecisionMatrixOutcome =
+  | 'BOTH_NORMAL'
+  | 'PREHYPERTENSION'
+  | 'HYPOGLYCEMIA_ALERT'
+  | 'BP_HIGH_ONLY'
+  | 'GLUCOSE_HIGH_ONLY'
+  | 'DUAL_HIGH';
 
 export const PART_B_SYMPTOMS = [
   { id: 'chest_pain', label: 'Chest pain, tightness, or pressure', category: 'Cardiac / Stroke' },
@@ -32,7 +43,7 @@ export function computeWaistScore(sex: SexType, waistCm: number): 0 | 1 | 2 {
   return 2;
 }
 
-export interface CbacScoreInput {
+export function evaluateCbac(input: {
   ageScore: 0 | 1 | 2;
   tobaccoScore: 0 | 1 | 2;
   alcoholScore: 0 | 1;
@@ -40,16 +51,7 @@ export interface CbacScoreInput {
   physicalActivityScore: 0 | 1;
   familyHistoryScore: 0 | 2;
   partBRedFlag: boolean;
-}
-
-export interface CbacEvaluation {
-  totalScore: number;
-  isHighRisk: boolean;
-  riskBucket: 'HIGH' | 'LOWER';
-  requiresImmediateReferral: boolean;
-}
-
-export function evaluateCbac(input: CbacScoreInput): CbacEvaluation {
+}) {
   const totalScore =
     input.ageScore +
     input.tobaccoScore +
@@ -63,21 +65,10 @@ export function evaluateCbac(input: CbacScoreInput): CbacEvaluation {
   return {
     totalScore,
     isHighRisk,
-    riskBucket: isHighRisk ? 'HIGH' : 'LOWER',
+    riskBucket: (isHighRisk ? 'HIGH' : 'LOWER') as 'HIGH' | 'LOWER',
     requiresImmediateReferral: input.partBRedFlag,
   };
 }
-
-export type BpCategory = 'NORMAL' | 'PREHYPERTENSION' | 'GRADE_1' | 'GRADE_2' | 'GRADE_3';
-export type Day1RbsCategory = 'HYPOGLYCEMIA' | 'NORMAL' | 'SUSPECTED' | 'HIGH_SUSPICION';
-export type DecisionMatrixOutcome =
-  | 'BOTH_NORMAL'
-  | 'PREHYPERTENSION'
-  | 'HYPOGLYCEMIA_ALERT'
-  | 'BP_HIGH_ONLY'
-  | 'GLUCOSE_HIGH_ONLY'
-  | 'DUAL_HIGH';
-export type UrgencyTier = 1 | 2 | 3 | 4 | 5;
 
 export function classifyBp(sbp: number, dbp: number): BpCategory {
   if (sbp >= 180 || dbp >= 110) return 'GRADE_3';
@@ -87,10 +78,6 @@ export function classifyBp(sbp: number, dbp: number): BpCategory {
   return 'NORMAL';
 }
 
-export function requiresRepeatBp(sbp1: number, dbp1: number): boolean {
-  return sbp1 >= 140 || dbp1 >= 90;
-}
-
 export function classifyDay1Rbs(rbsMgDl: number): Day1RbsCategory {
   if (rbsMgDl < 70) return 'HYPOGLYCEMIA';
   if (rbsMgDl <= 139) return 'NORMAL';
@@ -98,7 +85,7 @@ export function classifyDay1Rbs(rbsMgDl: number): Day1RbsCategory {
   return 'HIGH_SUSPICION';
 }
 
-export interface InitialScreeningInput {
+export function evaluateInitialScreening(input: {
   sbp1: number;
   dbp1: number;
   sbp2?: number | null;
@@ -106,30 +93,11 @@ export interface InitialScreeningInput {
   rbsMgDl: number;
   hasEmergencySymptoms: boolean;
   now?: Date;
-}
-
-export interface InitialScreeningEvaluation {
-  effectiveSbp: number;
-  effectiveDbp: number;
-  repeatRequired: boolean;
-  bpCategory: BpCategory;
-  rbsCategory: Day1RbsCategory;
-  decisionOutcome: DecisionMatrixOutcome;
-  needsReferral: boolean;
-  urgencyTier: UrgencyTier | null;
-  slaHours: number | null;
-  slaDueAt: Date | null;
-  targetFacilityLevel: 'PHC' | 'AAM' | null;
-  nextCareStatus: 'NORMAL' | 'PRE_DISEASE' | 'SUSPECTED';
-  reason: string;
-  actionSummary: string;
-}
-
-export function evaluateInitialScreening(input: InitialScreeningInput): InitialScreeningEvaluation {
+}) {
   const now = input.now ?? new Date();
   const effectiveSbp = input.sbp2 ?? input.sbp1;
   const effectiveDbp = input.dbp2 ?? input.dbp1;
-  const repeatRequired = requiresRepeatBp(input.sbp1, input.dbp1);
+  const repeatRequired = input.sbp1 >= 140 || input.dbp1 >= 90;
 
   const bpCategory = classifyBp(effectiveSbp, effectiveDbp);
   const rbsCategory = classifyDay1Rbs(input.rbsMgDl);
@@ -137,7 +105,7 @@ export function evaluateInitialScreening(input: InitialScreeningInput): InitialS
   const isBpHigh = bpCategory === 'GRADE_1' || bpCategory === 'GRADE_2' || bpCategory === 'GRADE_3';
   const isGlucoseHigh = rbsCategory === 'SUSPECTED' || rbsCategory === 'HIGH_SUSPICION';
 
-  let decisionOutcome: DecisionMatrixOutcome;
+  let decisionOutcome: DecisionMatrixOutcome = 'BOTH_NORMAL';
   if (rbsCategory === 'HYPOGLYCEMIA') {
     decisionOutcome = 'HYPOGLYCEMIA_ALERT';
   } else if (isBpHigh && isGlucoseHigh) {
@@ -148,8 +116,6 @@ export function evaluateInitialScreening(input: InitialScreeningInput): InitialS
     decisionOutcome = 'GLUCOSE_HIGH_ONLY';
   } else if (bpCategory === 'PREHYPERTENSION') {
     decisionOutcome = 'PREHYPERTENSION';
-  } else {
-    decisionOutcome = 'BOTH_NORMAL';
   }
 
   let urgencyTier: UrgencyTier | null = null;
@@ -224,8 +190,6 @@ export function evaluateInitialScreening(input: InitialScreeningInput): InitialS
     actionSummary = 'Provide low-salt & lifestyle counselling at AAM; re-check BP in 3-6 months.';
   }
 
-  const slaDueAt = slaHours !== null ? addHours(slaHours, now) : null;
-
   return {
     effectiveSbp,
     effectiveDbp,
@@ -236,7 +200,7 @@ export function evaluateInitialScreening(input: InitialScreeningInput): InitialS
     needsReferral: urgencyTier !== null,
     urgencyTier,
     slaHours,
-    slaDueAt,
+    slaDueAt: slaHours !== null ? addHours(slaHours, now) : null,
     targetFacilityLevel,
     nextCareStatus,
     reason,

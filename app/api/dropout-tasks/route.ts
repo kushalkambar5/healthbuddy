@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { and, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '@/db';
 import { dropoutTasks, facilities, patients, referrals, treatmentPlans, villages } from '@/db/schema';
 import { getCatchmentCondition, requireStaff } from '@/lib/auth/guard';
 import { calculateAge } from '@/lib/helpers';
+import { DROPOUT_STATUS_VALUES, DROPOUT_TASK_TYPE_VALUES } from '@/lib/schemas';
 import { syncOverdueAndDropouts } from '@/lib/syncOverdue';
+
+const dropoutStatusFilter = z.enum(DROPOUT_STATUS_VALUES);
+const dropoutTaskTypeFilter = z.enum(DROPOUT_TASK_TYPE_VALUES);
 
 export async function GET(request: Request) {
   const auth = await requireStaff(['ASHA', 'ANM', 'MPW', 'CHO', 'MO']);
@@ -16,13 +21,22 @@ export async function GET(request: Request) {
   const statusFilter = searchParams.get('status') ?? 'OPEN';
   const taskTypeFilter = searchParams.get('taskType');
 
-  const conds = [getCatchmentCondition(auth.user)];
+  const filters = [getCatchmentCondition(auth.user)];
 
   if (statusFilter !== 'ALL') {
-    conds.push(eq(dropoutTasks.status, statusFilter as (typeof dropoutTasks.$inferSelect)['status']));
+    const parsedStatus = dropoutStatusFilter.safeParse(statusFilter);
+    if (!parsedStatus.success) {
+      return NextResponse.json({ error: `Invalid status filter: ${statusFilter}` }, { status: 400 });
+    }
+    filters.push(eq(dropoutTasks.status, parsedStatus.data));
   }
+
   if (taskTypeFilter) {
-    conds.push(eq(dropoutTasks.taskType, taskTypeFilter as (typeof dropoutTasks.$inferSelect)['taskType']));
+    const parsedType = dropoutTaskTypeFilter.safeParse(taskTypeFilter);
+    if (!parsedType.success) {
+      return NextResponse.json({ error: `Invalid taskType filter: ${taskTypeFilter}` }, { status: 400 });
+    }
+    filters.push(eq(dropoutTasks.taskType, parsedType.data));
   }
 
   const rows = await db
@@ -55,12 +69,12 @@ export async function GET(request: Request) {
     .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
     .leftJoin(referrals, eq(dropoutTasks.referralId, referrals.id))
     .leftJoin(treatmentPlans, eq(dropoutTasks.treatmentPlanId, treatmentPlans.id))
-    .where(and(...conds))
+    .where(and(...filters))
     .orderBy(desc(dropoutTasks.daysOverdue), desc(dropoutTasks.createdAt));
 
-  const tasks = rows.map((r) => ({
-    ...r,
-    age: calculateAge(r.dob),
+  const tasks = rows.map((row) => ({
+    ...row,
+    age: calculateAge(row.dob),
   }));
 
   return NextResponse.json({ tasks });

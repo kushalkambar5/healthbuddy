@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { and, desc, eq, ilike, inArray, or } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '@/db';
 import {
   cbacAssessments,
@@ -12,10 +13,12 @@ import {
   treatmentPlans,
   villages,
 } from '@/db/schema';
-import { insertCbacWithRedFlagReferral, parseJsonBody } from '@/lib/api';
+import { recordCbac } from '@/lib/api';
 import { getCatchmentCondition, requireStaff } from '@/lib/auth/guard';
-import { calculateAge, getEffectiveBp, indexFirstBy } from '@/lib/helpers';
-import { createPatientSchema } from '@/lib/schemas';
+import { calculateAge, effectiveBp, firstBy, isPgUniqueViolation } from '@/lib/helpers';
+import { CARE_STATUS_VALUES, createPatientSchema, uuidSchema } from '@/lib/schemas';
+
+const statusFilterSchema = z.enum(CARE_STATUS_VALUES);
 
 export async function GET(request: Request) {
   const auth = await requireStaff();
@@ -25,28 +28,38 @@ export async function GET(request: Request) {
   const status = searchParams.get('status')?.trim();
   const villageId = searchParams.get('villageId')?.trim();
   const search = searchParams.get('search')?.trim();
-  const limitParam = Number(searchParams.get('limit') ?? '100');
-  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 250) : 100;
+  const rawLimit = Number(searchParams.get('limit') ?? '100');
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 250) : 100;
 
-  const conds = [getCatchmentCondition(auth.user)];
+  const filters = [getCatchmentCondition(auth.user)];
 
   if (status && status !== 'ALL') {
-    conds.push(eq(patients.careStatus, status as (typeof patients.$inferSelect)['careStatus']));
-  }
-  if (villageId && villageId !== 'ALL') {
-    conds.push(eq(patients.villageId, villageId));
-  }
-  if (search) {
-    const pat = `%${search}%`;
-    const searchCond = or(
-      ilike(patients.fullName, pat),
-      ilike(patients.phoneNo, pat),
-      ilike(patients.householdCode, pat),
-    );
-    if (searchCond) conds.push(searchCond);
+    const parsedStatus = statusFilterSchema.safeParse(status);
+    if (!parsedStatus.success) {
+      return NextResponse.json({ error: `Unsupported status filter: ${status}` }, { status: 400 });
+    }
+    filters.push(eq(patients.careStatus, parsedStatus.data));
   }
 
-  const rows = await db
+  if (villageId && villageId !== 'ALL') {
+    const parsedVillage = uuidSchema.safeParse(villageId);
+    if (!parsedVillage.success) {
+      return NextResponse.json({ error: 'Invalid villageId parameter' }, { status: 400 });
+    }
+    filters.push(eq(patients.villageId, parsedVillage.data));
+  }
+
+  if (search) {
+    const pattern = `%${search}%`;
+    const textFilter = or(
+      ilike(patients.fullName, pattern),
+      ilike(patients.phoneNo, pattern),
+      ilike(patients.householdCode, pattern),
+    );
+    if (textFilter) filters.push(textFilter);
+  }
+
+  const patientRows = await db
     .select({
       id: patients.id,
       fullName: patients.fullName,
@@ -67,129 +80,141 @@ export async function GET(request: Request) {
     })
     .from(patients)
     .innerJoin(villages, eq(patients.villageId, villages.id))
-    .where(and(...conds))
+    .where(and(...filters))
     .orderBy(desc(patients.createdAt))
     .limit(limit);
 
-  const pIds = rows.map((r) => r.id);
-  let cbacMap = new Map<string, typeof cbacAssessments.$inferSelect>();
-  let scrMap = new Map<string, typeof initialScreenings.$inferSelect>();
-  let planMap = new Map<string, typeof treatmentPlans.$inferSelect>();
+  const patientIds = patientRows.map((p) => p.id);
+  let latestCbac = new Map<string, typeof cbacAssessments.$inferSelect>();
+  let latestScreening = new Map<string, typeof initialScreenings.$inferSelect>();
+  let activePlans = new Map<string, typeof treatmentPlans.$inferSelect>();
 
-  if (pIds.length > 0) {
+  if (patientIds.length > 0) {
     const [cbacs, screenings, plans] = await Promise.all([
-      db.select().from(cbacAssessments).where(inArray(cbacAssessments.patientId, pIds)).orderBy(desc(cbacAssessments.assessedAt)),
-      db.select().from(initialScreenings).where(inArray(initialScreenings.patientId, pIds)).orderBy(desc(initialScreenings.screenedAt)),
-      db.select().from(treatmentPlans).where(and(inArray(treatmentPlans.patientId, pIds), eq(treatmentPlans.isActive, true))),
+      db.select().from(cbacAssessments).where(inArray(cbacAssessments.patientId, patientIds)).orderBy(desc(cbacAssessments.assessedAt)),
+      db.select().from(initialScreenings).where(inArray(initialScreenings.patientId, patientIds)).orderBy(desc(initialScreenings.screenedAt)),
+      db.select().from(treatmentPlans).where(and(inArray(treatmentPlans.patientId, patientIds), eq(treatmentPlans.isActive, true))),
     ]);
 
-    cbacMap = indexFirstBy(cbacs, (c) => c.patientId);
-    scrMap = indexFirstBy(screenings, (s) => s.patientId);
-    planMap = indexFirstBy(plans, (pl) => pl.patientId);
+    latestCbac = firstBy(cbacs, (c) => c.patientId);
+    latestScreening = firstBy(screenings, (s) => s.patientId);
+    activePlans = firstBy(plans, (pl) => pl.patientId);
   }
 
-  const out = rows.map((r) => {
-    const c = cbacMap.get(r.id);
-    const s = scrMap.get(r.id);
-    const pl = planMap.get(r.id);
+  const records = patientRows.map((pt) => {
+    const cbac = latestCbac.get(pt.id);
+    const scr = latestScreening.get(pt.id);
+    const plan = activePlans.get(pt.id);
     return {
-      ...r,
-      age: calculateAge(r.dob),
-      latestCbac: c
+      ...pt,
+      age: calculateAge(pt.dob),
+      latestCbac: cbac
         ? {
-            cbacScore: c.cbacScore,
-            isHighRisk: c.isHighRisk,
-            partBRedFlag: c.partBRedFlag,
-            screeningCompleted: c.screeningCompleted,
-            assessedAt: c.assessedAt,
+            cbacScore: cbac.cbacScore,
+            isHighRisk: cbac.isHighRisk,
+            partBRedFlag: cbac.partBRedFlag,
+            screeningCompleted: cbac.screeningCompleted,
+            assessedAt: cbac.assessedAt,
           }
         : null,
-      latestScreening: s
+      latestScreening: scr
         ? {
-            ...getEffectiveBp(s),
-            rbsMgDl: s.rbsMgDl,
-            screenedAt: s.screenedAt,
+            ...effectiveBp(scr),
+            rbsMgDl: scr.rbsMgDl,
+            screenedAt: scr.screenedAt,
           }
         : null,
-      activePlan: pl
-        ? { nextFollowupDueDate: pl.nextFollowupDueDate, refillDays: pl.refillDays }
+      activePlan: plan
+        ? { nextFollowupDueDate: plan.nextFollowupDueDate, refillDays: plan.refillDays }
         : null,
     };
   });
 
-  return NextResponse.json({ patients: out });
+  return NextResponse.json({ patients: records });
 }
 
 export async function POST(request: Request) {
   const auth = await requireStaff(['ASHA', 'ANM', 'CHO']);
   if (!auth.ok) return auth.response;
 
+  let body: unknown;
   try {
-    const parsed = await parseJsonBody(request, createPatientSchema, 'Invalid patient details');
-    if (!parsed.ok) return parsed.response;
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON' }, { status: 400 });
+  }
 
-    const data = parsed.data;
-    const age = calculateAge(data.dob);
-    if (age < 30 || age > 120) {
-      return NextResponse.json(
-        { error: 'Patients must be 30 to 120 years old for NP-NCD screening.' },
-        { status: 400 },
-      );
-    }
+  const parsed = createPatientSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? 'Please check the patient fields' },
+      { status: 400 },
+    );
+  }
 
-    const [vRow] = await db
-      .select({
-        villageId: villages.id,
-        villageName: villages.name,
-        aamFacilityId: villages.aamFacilityId,
-        aamName: facilities.name,
-        parentPhcId: facilities.parentPhcId,
-      })
-      .from(villages)
-      .innerJoin(facilities, eq(villages.aamFacilityId, facilities.id))
-      .where(eq(villages.id, data.villageId))
+  const input = parsed.data;
+  const age = calculateAge(input.dob);
+  if (age < 30 || age > 120) {
+    return NextResponse.json(
+      { error: 'NP-NCD screening covers adults aged 30 to 120 years.' },
+      { status: 400 },
+    );
+  }
+
+  const [village] = await db
+    .select({
+      villageId: villages.id,
+      villageName: villages.name,
+      aamFacilityId: villages.aamFacilityId,
+      aamName: facilities.name,
+      parentPhcId: facilities.parentPhcId,
+    })
+    .from(villages)
+    .innerJoin(facilities, eq(villages.aamFacilityId, facilities.id))
+    .where(eq(villages.id, input.villageId))
+    .limit(1);
+
+  if (!village) {
+    return NextResponse.json({ error: 'Village not found' }, { status: 404 });
+  }
+
+  if (auth.user.role === 'ASHA' && !auth.user.assignedVillageIds.includes(village.villageId)) {
+    return NextResponse.json({ error: 'Village is outside your ASHA catchment' }, { status: 403 });
+  }
+  if ((auth.user.role === 'ANM' || auth.user.role === 'CHO') && village.aamFacilityId !== auth.user.facilityId) {
+    return NextResponse.json({ error: 'Village is outside your AAM catchment' }, { status: 403 });
+  }
+
+  const phcFacilityId = village.parentPhcId ?? village.aamFacilityId;
+
+  let assignedAshaId: string | null = auth.user.role === 'ASHA' ? auth.user.id : null;
+  if (!assignedAshaId) {
+    const [ashaRow] = await db
+      .select({ staffId: staffVillageAssignments.staffId })
+      .from(staffVillageAssignments)
+      .innerJoin(staffUsers, eq(staffVillageAssignments.staffId, staffUsers.id))
+      .where(and(eq(staffVillageAssignments.villageId, village.villageId), eq(staffUsers.role, 'ASHA')))
       .limit(1);
+    assignedAshaId = ashaRow?.staffId ?? null;
+  }
 
-    if (!vRow) {
-      return NextResponse.json({ error: 'Village not found' }, { status: 404 });
-    }
-
-    if (auth.user.role === 'ASHA' && !auth.user.assignedVillageIds.includes(vRow.villageId)) {
-      return NextResponse.json({ error: 'Village is outside your ASHA catchment' }, { status: 403 });
-    }
-    if ((auth.user.role === 'ANM' || auth.user.role === 'CHO') && vRow.aamFacilityId !== auth.user.facilityId) {
-      return NextResponse.json({ error: 'Village is outside your AAM catchment' }, { status: 403 });
-    }
-
-    const phcFacilityId = vRow.parentPhcId ?? vRow.aamFacilityId;
-
-    let assignedAshaId: string | null = auth.user.role === 'ASHA' ? auth.user.id : null;
-    if (!assignedAshaId) {
-      const [ashaAssign] = await db
-        .select({ staffId: staffVillageAssignments.staffId })
-        .from(staffVillageAssignments)
-        .innerJoin(staffUsers, eq(staffVillageAssignments.staffId, staffUsers.id))
-        .where(and(eq(staffVillageAssignments.villageId, vRow.villageId), eq(staffUsers.role, 'ASHA')))
-        .limit(1);
-      assignedAshaId = ashaAssign?.staffId ?? null;
-    }
-
-    const res = await db.transaction(async (tx) => {
-      const [pt] = await tx
+  try {
+    const created = await db.transaction(async (tx) => {
+      const [patient] = await tx
         .insert(patients)
         .values({
-          fullName: data.fullName,
-          dob: data.dob,
-          sex: data.sex,
-          phoneNo: data.phoneNo,
-          abhaId: data.abhaId || null,
-          householdCode: data.householdCode || null,
-          villageId: vRow.villageId,
+          fullName: input.fullName,
+          dob: input.dob,
+          sex: input.sex,
+          phoneNo: input.phoneNo,
+          abhaId: input.abhaId || null,
+          householdCode: input.householdCode || null,
+          villageId: village.villageId,
           assignedAshaId,
-          aamFacilityId: vRow.aamFacilityId,
+          aamFacilityId: village.aamFacilityId,
           phcFacilityId,
-          preferredLanguage: data.preferredLanguage,
-          careStatus: data.cbac?.partBRedFlag ? 'SUSPECTED' : 'UNSCREENED',
+          preferredLanguage: input.preferredLanguage,
+          careStatus: input.cbac?.partBRedFlag ? 'SUSPECTED' : 'UNSCREENED',
           registeredBy: auth.user.id,
         })
         .returning();
@@ -197,36 +222,37 @@ export async function POST(request: Request) {
       let cbac: typeof cbacAssessments.$inferSelect | null = null;
       let referral: typeof referrals.$inferSelect | null = null;
 
-      if (data.cbac) {
-        const created = await insertCbacWithRedFlagReferral(tx, {
-          patientId: pt.id,
+      if (input.cbac) {
+        ({ cbac, referral } = await recordCbac(tx, {
+          patientId: patient.id,
           assessedBy: auth.user.id,
           age,
-          sex: data.sex,
-          fromFacilityId: vRow.aamFacilityId,
+          sex: input.sex,
+          fromFacilityId: village.aamFacilityId,
           targetFacilityId: phcFacilityId,
-          cbac: data.cbac,
+          cbac: input.cbac,
           defaultRedFlagReason: 'Urgent symptoms reported during household CBAC',
-        });
-        cbac = created.cbac;
-        referral = created.referral;
+        }));
       }
 
       return {
-        patient: pt,
+        patient,
         cbac,
         referral,
-        villageName: vRow.villageName,
-        aamName: vRow.aamName,
+        villageName: village.villageName,
+        aamName: village.aamName,
       };
     });
 
-    return NextResponse.json(res, { status: 201 });
+    return NextResponse.json(created, { status: 201 });
   } catch (err) {
-    console.error('Create patient error:', err);
-    return NextResponse.json(
-      { error: 'Could not register patient. Check for duplicate ABHA ID or invalid fields.' },
-      { status: 500 },
-    );
+    if (isPgUniqueViolation(err)) {
+      return NextResponse.json(
+        { error: 'That ABHA ID is already linked to another patient.' },
+        { status: 409 },
+      );
+    }
+    console.error('Patient registration failed:', err);
+    return NextResponse.json({ error: 'Failed to register patient' }, { status: 500 });
   }
 }

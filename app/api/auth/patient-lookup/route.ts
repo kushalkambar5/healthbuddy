@@ -2,18 +2,29 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { facilities, patients, villages } from '@/db/schema';
-import { parseJsonBody } from '@/lib/api';
 import { patientLookupSchema } from '@/lib/schemas';
 
 export async function POST(request: Request) {
+  let body: unknown;
   try {
-    const parsed = await parseJsonBody(request, patientLookupSchema, 'Invalid phone number');
-    if (!parsed.ok) return parsed.response;
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Request body must be valid JSON' }, { status: 400 });
+  }
 
-    const { phoneNo, dob } = parsed.data;
+  const parsed = patientLookupSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? 'Enter a valid phone number' },
+      { status: 400 },
+    );
+  }
 
+  const { phoneNo, dob } = parsed.data;
+
+  try {
     // Families share one phone number, so fetch all members on this number once
-    const allOnPhone = await db
+    const household = await db
       .select({
         id: patients.id,
         fullName: patients.fullName,
@@ -28,9 +39,9 @@ export async function POST(request: Request) {
       .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
       .where(eq(patients.phoneNo, phoneNo));
 
-    const members = dob ? allOnPhone.filter((m) => m.dob === dob) : allOnPhone;
+    const matches = dob ? household.filter((m) => m.dob === dob) : household;
 
-    if (members.length === 0) {
+    if (matches.length === 0) {
       return NextResponse.json(
         {
           error: dob
@@ -42,12 +53,12 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({
-      matched: members,
-      householdMembers: allOnPhone,
-      isSharedPhone: allOnPhone.length > 1,
+      matched: matches,
+      householdMembers: household,
+      isSharedPhone: household.length > 1,
     });
   } catch (err) {
-    console.error('Patient lookup error:', err);
-    return NextResponse.json({ error: 'Could not look up patient profile' }, { status: 500 });
+    console.error('Patient lookup failed:', err);
+    return NextResponse.json({ error: 'Failed to look up patient profile' }, { status: 500 });
   }
 }

@@ -57,7 +57,7 @@ export const authOptions: NextAuthOptions = {
           if (!ok) return null;
         }
 
-        const vRows = await db
+        const villages = await db
           .select({ villageId: staffVillageAssignments.villageId })
           .from(staffVillageAssignments)
           .where(eq(staffVillageAssignments.staffId, staff.id));
@@ -72,7 +72,7 @@ export const authOptions: NextAuthOptions = {
           facilityName: staff.facilityName,
           facilityType: staff.facilityType as FacilityType,
           parentPhcId: staff.parentPhcId ?? null,
-          assignedVillageIds: vRows.map((v) => v.villageId),
+          assignedVillageIds: villages.map((v) => v.villageId),
           preferredLanguage: 'en' as const,
         };
       },
@@ -92,8 +92,8 @@ export const authOptions: NextAuthOptions = {
 
         if (!phoneNo || !dob) return null;
 
-        // Families often share one phone, so patientId disambiguates household members
-        const whereCond = patientId
+        // Families share phones, so patientId disambiguates household members
+        const filter = patientId
           ? and(eq(patients.id, patientId), eq(patients.phoneNo, phoneNo), eq(patients.dob, dob))
           : and(eq(patients.phoneNo, phoneNo), eq(patients.dob, dob));
 
@@ -110,7 +110,7 @@ export const authOptions: NextAuthOptions = {
           })
           .from(patients)
           .innerJoin(facilities, eq(patients.aamFacilityId, facilities.id))
-          .where(whereCond)
+          .where(filter)
           .limit(2);
 
         if (matches.length !== 1) return null;

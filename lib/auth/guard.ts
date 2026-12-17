@@ -6,55 +6,51 @@ import { patients } from '@/db/schema';
 import { authOptions } from './auth';
 import type { StaffRole } from '@/types/next-auth';
 
-export type SessionUser = Session['user'];
+type SessionUser = Session['user'];
 
-type AuthRes =
+type AuthResult =
   | { ok: true; user: SessionUser }
   | { ok: false; response: NextResponse };
 
-export async function getSessionServer() {
-  return getServerSession(authOptions);
-}
-
-export async function requireStaff(allowedRoles?: StaffRole[]): Promise<AuthRes> {
-  const session = await getSessionServer();
+export async function requireStaff(allowedRoles?: StaffRole[]): Promise<AuthResult> {
+  const session = await getServerSession(authOptions);
   if (!session?.user) {
-    return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+    return { ok: false, response: NextResponse.json({ error: 'Sign in required' }, { status: 401 }) };
   }
   if (session.user.userType !== 'STAFF') {
-    return { ok: false, response: NextResponse.json({ error: 'Staff access required' }, { status: 403 }) };
+    return { ok: false, response: NextResponse.json({ error: 'Only staff accounts can access this' }, { status: 403 }) };
   }
-  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(session.user.role as StaffRole)) {
+  if (allowedRoles?.length && !allowedRoles.includes(session.user.role as StaffRole)) {
     return {
       ok: false,
-      response: NextResponse.json({ error: `Requires role: ${allowedRoles.join(', ')}` }, { status: 403 }),
+      response: NextResponse.json({ error: `Role restricted to ${allowedRoles.join(', ')}` }, { status: 403 }),
     };
   }
   return { ok: true, user: session.user };
 }
 
-export async function requirePatient(): Promise<AuthRes> {
-  const session = await getSessionServer();
+export async function requirePatient(): Promise<AuthResult> {
+  const session = await getServerSession(authOptions);
   if (!session?.user) {
-    return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+    return { ok: false, response: NextResponse.json({ error: 'Sign in required' }, { status: 401 }) };
   }
   if (session.user.userType !== 'PATIENT' || session.user.role !== 'PATIENT') {
-    return { ok: false, response: NextResponse.json({ error: 'Patient access required' }, { status: 403 }) };
+    return { ok: false, response: NextResponse.json({ error: 'Patient account required' }, { status: 403 }) };
   }
   return { ok: true, user: session.user };
 }
 
-export async function requireAnyAuth(): Promise<AuthRes> {
-  const session = await getSessionServer();
+export async function requireAnyAuth(): Promise<AuthResult> {
+  const session = await getServerSession(authOptions);
   if (!session?.user) {
-    return { ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+    return { ok: false, response: NextResponse.json({ error: 'Sign in required' }, { status: 401 }) };
   }
   return { ok: true, user: session.user };
 }
 
 export function getCatchmentCondition(staff: SessionUser): SQL {
   if (staff.role === 'ASHA') {
-    if (!staff.assignedVillageIds || staff.assignedVillageIds.length === 0) {
+    if (!staff.assignedVillageIds?.length) {
       return sql`false`;
     }
     return inArray(patients.villageId, staff.assignedVillageIds);
@@ -62,7 +58,7 @@ export function getCatchmentCondition(staff: SessionUser): SQL {
   if (staff.role === 'ANM' || staff.role === 'MPW' || staff.role === 'CHO') {
     return eq(patients.aamFacilityId, staff.facilityId);
   }
-  // LAB_TECH and MO see everything under their PHC
+  // LAB_TECH and MO cover every AAM under their PHC
   return eq(patients.phcFacilityId, staff.facilityId);
 }
 
@@ -70,36 +66,36 @@ export async function assertPatientAccess(
   user: SessionUser,
   patientId: string,
 ): Promise<{ ok: true; patient: typeof patients.$inferSelect } | { ok: false; response: NextResponse }> {
-  const [pt] = await db.select().from(patients).where(eq(patients.id, patientId)).limit(1);
-  if (!pt) {
+  const [patient] = await db.select().from(patients).where(eq(patients.id, patientId)).limit(1);
+  if (!patient) {
     return { ok: false, response: NextResponse.json({ error: 'Patient not found' }, { status: 404 }) };
   }
 
   if (user.userType === 'PATIENT') {
-    if (pt.id !== user.id) {
+    if (patient.id !== user.id) {
       return {
         ok: false,
-        response: NextResponse.json({ error: 'Cannot access another patient record' }, { status: 403 }),
+        response: NextResponse.json({ error: 'You can only view your own record' }, { status: 403 }),
       };
     }
-    return { ok: true, patient: pt };
+    return { ok: true, patient };
   }
 
-  let ok = false;
+  let allowed = false;
   if (user.role === 'ASHA') {
-    ok = user.assignedVillageIds.includes(pt.villageId);
+    allowed = user.assignedVillageIds.includes(patient.villageId);
   } else if (user.role === 'ANM' || user.role === 'MPW' || user.role === 'CHO') {
-    ok = pt.aamFacilityId === user.facilityId;
+    allowed = patient.aamFacilityId === user.facilityId;
   } else if (user.role === 'LAB_TECH' || user.role === 'MO') {
-    ok = pt.phcFacilityId === user.facilityId;
+    allowed = patient.phcFacilityId === user.facilityId;
   }
 
-  if (!ok) {
+  if (!allowed) {
     return {
       ok: false,
-      response: NextResponse.json({ error: 'Patient is outside your assigned catchment' }, { status: 403 }),
+      response: NextResponse.json({ error: 'Patient is outside your catchment' }, { status: 403 }),
     };
   }
 
-  return { ok: true, patient: pt };
+  return { ok: true, patient };
 }

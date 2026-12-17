@@ -11,19 +11,11 @@ function diffDaysUtc(later: Date, earlier: Date): number {
   return Math.max(0, Math.floor(ms / (24 * 3600 * 1000)));
 }
 
-export interface SyncOverdueSummary {
-  referenceDate: string;
-  referralsMarkedOverdue: number;
-  preDxTasksCreated: number;
-  day31TasksActive: number;
-  day61TasksActive: number;
-  day90TasksActive: number;
-}
-
-export async function syncOverdueAndDropouts(options?: { referenceDate?: Date }): Promise<SyncOverdueSummary> {
+export async function syncOverdueAndDropouts(options?: { referenceDate?: Date }) {
   const refNow = options?.referenceDate ?? new Date();
   const refMidnight = toUtcMidnight(refNow);
   const refDateStr = refMidnight.toISOString().slice(0, 10);
+  const now = new Date();
 
   let referralsMarkedOverdue = 0;
   let preDxTasksCreated = 0;
@@ -32,25 +24,19 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
   let day90TasksActive = 0;
 
   const expiredRefs = await db
-    .select({
-      referralId: referrals.id,
-      patientId: referrals.patientId,
-      slaDueAt: referrals.slaDueAt,
-      assignedAshaId: patients.assignedAshaId,
-    })
+    .select({ referralId: referrals.id })
     .from(referrals)
-    .innerJoin(patients, eq(referrals.patientId, patients.id))
     .where(and(eq(referrals.status, 'PENDING'), lt(referrals.slaDueAt, refNow)));
 
   if (expiredRefs.length > 0) {
     await db
       .update(referrals)
-      .set({ status: 'OVERDUE', updatedAt: new Date() })
+      .set({ status: 'OVERDUE', updatedAt: now })
       .where(inArray(referrals.id, expiredRefs.map((r) => r.referralId)));
     referralsMarkedOverdue = expiredRefs.length;
   }
 
-  const allOverdueRefs = await db
+  const overdueRefs = await db
     .select({
       referralId: referrals.id,
       patientId: referrals.patientId,
@@ -61,9 +47,9 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
     .innerJoin(patients, eq(referrals.patientId, patients.id))
     .where(eq(referrals.status, 'OVERDUE'));
 
-  for (const r of allOverdueRefs) {
-    const daysOver = Math.max(1, diffDaysUtc(refNow, r.slaDueAt));
-    const existing = await db
+  for (const r of overdueRefs) {
+    const daysOverdue = Math.max(1, diffDaysUtc(refNow, r.slaDueAt));
+    const [existing] = await db
       .select({ id: dropoutTasks.id })
       .from(dropoutTasks)
       .where(and(
@@ -74,22 +60,22 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
       ))
       .limit(1);
 
-    if (existing.length === 0) {
+    if (!existing) {
       await db.insert(dropoutTasks).values({
         patientId: r.patientId,
         referralId: r.referralId,
         taskType: 'PRE_DIAGNOSIS_OVERDUE',
         assignedRole: 'ASHA',
         assignedTo: r.assignedAshaId,
-        daysOverdue: daysOver,
+        daysOverdue,
         status: 'OPEN',
       });
       preDxTasksCreated++;
     } else {
       await db
         .update(dropoutTasks)
-        .set({ daysOverdue: daysOver, updatedAt: new Date() })
-        .where(eq(dropoutTasks.id, existing[0].id));
+        .set({ daysOverdue, updatedAt: now })
+        .where(eq(dropoutTasks.id, existing.id));
     }
   }
 
@@ -110,15 +96,15 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
       sql`${treatmentPlans.nextFollowupDueDate} < ${refDateStr}::date`,
     ));
 
-  const allStaff = await db
+  const activeStaff = await db
     .select({ id: staffUsers.id, role: staffUsers.role, facilityId: staffUsers.facilityId })
     .from(staffUsers)
     .where(eq(staffUsers.isActive, true));
 
   const findFacilityStaff = (facilityId: string, roles: ('CHO' | 'ANM' | 'MPW' | 'MO')[]) => {
     for (const role of roles) {
-      const m = allStaff.find((s) => s.facilityId === facilityId && s.role === role);
-      if (m) return m;
+      const match = activeStaff.find((s) => s.facilityId === facilityId && s.role === role);
+      if (match) return match;
     }
     return null;
   };
@@ -160,8 +146,8 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
         .set({
           status: 'CLOSED',
           outreachNotes: `Auto-escalated to ${targetType} at ${daysOverdue} days overdue.`,
-          resolvedAt: new Date(),
-          updatedAt: new Date(),
+          resolvedAt: now,
+          updatedAt: now,
         })
         .where(and(
           eq(dropoutTasks.patientId, plan.patientId),
@@ -170,7 +156,7 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
         ));
     }
 
-    const existingTask = await db
+    const [existingTask] = await db
       .select({ id: dropoutTasks.id })
       .from(dropoutTasks)
       .where(and(
@@ -180,7 +166,7 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
       ))
       .limit(1);
 
-    if (existingTask.length === 0) {
+    if (!existingTask) {
       await db.insert(dropoutTasks).values({
         patientId: plan.patientId,
         treatmentPlanId: plan.planId,
@@ -193,8 +179,8 @@ export async function syncOverdueAndDropouts(options?: { referenceDate?: Date })
     } else {
       await db
         .update(dropoutTasks)
-        .set({ daysOverdue, assignedTo, updatedAt: new Date() })
-        .where(eq(dropoutTasks.id, existingTask[0].id));
+        .set({ daysOverdue, assignedTo, updatedAt: now })
+        .where(eq(dropoutTasks.id, existingTask.id));
     }
   }
 

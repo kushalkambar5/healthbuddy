@@ -3,7 +3,7 @@ import { classifyBp, type UrgencyTier } from './scoring';
 
 export type MedicationItem = { drug: string; dose: string; freq: string };
 
-export type Stage2GlucoseClassification =
+type Stage2GlucoseClassification =
   | 'NORMAL'
   | 'BORDERLINE_FASTING'
   | 'IFG'
@@ -11,21 +11,14 @@ export type Stage2GlucoseClassification =
   | 'COMBINED_IFG_IGT'
   | 'DIABETES_RANGE';
 
-export interface Stage2GlucoseEvaluation {
-  classification: Stage2GlucoseClassification;
-  label: string;
-  clinicalAction: string;
-  isDiabetes: boolean;
-  isPrediabetes: boolean;
-  isHypoglycemia: boolean;
-  isSevereHyperglycemia: boolean;
-}
+type ControlStatus = 'CONTROLLED' | 'UNCONTROLLED' | 'CRITICAL_ALERT';
+type GlucoseTestType = 'FBS' | 'PPBS' | 'RBS';
 
 export function classifyStage2Glucose(input: {
   fbsMgDl?: number | null;
   ppbsMgDl?: number | null;
   hba1cPct?: number | null;
-}): Stage2GlucoseEvaluation {
+}) {
   const fbs = input.fbsMgDl ?? null;
   const ppbs = input.ppbsMgDl ?? null;
   const hba1c = input.hba1cPct ?? null;
@@ -33,103 +26,94 @@ export function classifyStage2Glucose(input: {
   const isHypoglycemia = (fbs !== null && fbs < 70) || (ppbs !== null && ppbs < 70);
   const isSevereHyperglycemia = (fbs !== null && fbs >= 300) || (ppbs !== null && ppbs >= 300);
 
+  const build = (
+    classification: Stage2GlucoseClassification,
+    label: string,
+    clinicalAction: string,
+    isDiabetes: boolean,
+    isPrediabetes: boolean,
+  ) => ({
+    classification,
+    label,
+    clinicalAction,
+    isDiabetes,
+    isPrediabetes,
+    isHypoglycemia,
+    isSevereHyperglycemia,
+  });
+
   if ((fbs !== null && fbs >= 126) || (ppbs !== null && ppbs >= 200) || (hba1c !== null && hba1c >= 6.5)) {
-    return {
-      classification: 'DIABETES_RANGE',
-      label: 'Diabetes Range (2023 NP-NCD / WHO)',
-      clinicalAction: 'Route to PHC Medical Officer Queue 2 for diabetes confirmation and protocol therapy.',
-      isDiabetes: true,
-      isPrediabetes: false,
-      isHypoglycemia,
-      isSevereHyperglycemia,
-    };
+    return build(
+      'DIABETES_RANGE',
+      'Diabetes Range (2023 NP-NCD / WHO)',
+      'Route to PHC Medical Officer Queue 2 for diabetes confirmation and protocol therapy.',
+      true,
+      false,
+    );
   }
 
   const fbsIfg = fbs !== null && fbs >= 110 && fbs <= 125;
-  const fbsBorderline = fbs !== null && fbs >= 100 && fbs <= 109;
   const ppbsIgt = ppbs !== null && ppbs >= 140 && ppbs <= 199;
 
   if (fbsIfg && ppbsIgt) {
-    return {
-      classification: 'COMBINED_IFG_IGT',
-      label: 'Combined IFG + IGT (Prediabetes)',
-      clinicalAction: 'High progression risk: structured lifestyle intervention at AAM and close 3-month re-testing.',
-      isDiabetes: false,
-      isPrediabetes: true,
-      isHypoglycemia,
-      isSevereHyperglycemia,
-    };
+    return build(
+      'COMBINED_IFG_IGT',
+      'Combined IFG + IGT (Prediabetes)',
+      'High progression risk: structured lifestyle intervention at AAM and close 3-month re-testing.',
+      false,
+      true,
+    );
   }
 
   if (fbsIfg) {
-    return {
-      classification: 'IFG',
-      label: 'Impaired Fasting Glucose (IFG 110-125 mg/dL)',
-      clinicalAction: '2023 NP-NCD/WHO Prediabetes: intensive lifestyle counselling and re-test in 3-6 months.',
-      isDiabetes: false,
-      isPrediabetes: true,
-      isHypoglycemia,
-      isSevereHyperglycemia,
-    };
+    return build(
+      'IFG',
+      'Impaired Fasting Glucose (IFG 110-125 mg/dL)',
+      '2023 NP-NCD/WHO Prediabetes: intensive lifestyle counselling and re-test in 3-6 months.',
+      false,
+      true,
+    );
   }
 
   if (ppbsIgt) {
-    return {
-      classification: 'IGT',
-      label: 'Impaired Glucose Tolerance (IGT 140-199 mg/dL)',
-      clinicalAction: 'Prediabetes: intensive diet/activity counselling at AAM and re-test in 3-6 months.',
-      isDiabetes: false,
-      isPrediabetes: true,
-      isHypoglycemia,
-      isSevereHyperglycemia,
-    };
+    return build(
+      'IGT',
+      'Impaired Glucose Tolerance (IGT 140-199 mg/dL)',
+      'Prediabetes: intensive diet/activity counselling at AAM and re-test in 3-6 months.',
+      false,
+      true,
+    );
   }
 
-  if (fbsBorderline) {
-    return {
-      classification: 'BORDERLINE_FASTING',
-      label: 'Borderline Fasting (100-109 mg/dL, ADA Range)',
-      clinicalAction: 'Below WHO/NP-NCD IFG cutoff; assess CV risk, counsel on diet/exercise, re-screen in 6-12 months.',
-      isDiabetes: false,
-      isPrediabetes: true,
-      isHypoglycemia,
-      isSevereHyperglycemia,
-    };
+  if (fbs !== null && fbs >= 100 && fbs <= 109) {
+    return build(
+      'BORDERLINE_FASTING',
+      'Borderline Fasting (100-109 mg/dL, ADA Range)',
+      'Below WHO/NP-NCD IFG cutoff; assess CV risk, counsel on diet/exercise, re-screen in 6-12 months.',
+      false,
+      true,
+    );
   }
 
-  return {
-    classification: 'NORMAL',
-    label: 'Normal Glucose',
-    clinicalAction: 'No diabetes; continue routine annual PBS re-screening.',
-    isDiabetes: false,
-    isPrediabetes: false,
-    isHypoglycemia,
-    isSevereHyperglycemia,
-  };
+  return build(
+    'NORMAL',
+    'Normal Glucose',
+    'No diabetes; continue routine annual PBS re-screening.',
+    false,
+    false,
+  );
 }
 
 export function classifyLabGlucose(lab: {
   fbsMgDl?: number | null;
   ppbsMgDl?: number | null;
   hba1cPct?: string | number | null;
-}): Stage2GlucoseEvaluation {
+}) {
   return classifyStage2Glucose({
     fbsMgDl: lab.fbsMgDl,
     ppbsMgDl: lab.ppbsMgDl,
     hba1cPct: lab.hba1cPct != null ? Number(lab.hba1cPct) : null,
   });
-}
-
-export interface PostLabOutcome {
-  glucoseEvaluation: Stage2GlucoseEvaluation;
-  effectiveSbp: number | null;
-  effectiveDbp: number | null;
-  bpCategory: ReturnType<typeof classifyBp> | null;
-  nextCareStatus: 'NORMAL' | 'PRE_DISEASE' | 'SUSPECTED';
-  routeToMoQueue2: boolean;
-  urgencyTier: UrgencyTier | null;
-  slaDueAt: Date | null;
-  reason: string;
 }
 
 export function determinePostLabOutcome(input: {
@@ -142,7 +126,7 @@ export function determinePostLabOutcome(input: {
   latestScreeningDbp?: number | null;
   hasEmergencySymptoms?: boolean;
   now?: Date;
-}): PostLabOutcome {
+}) {
   const now = input.now ?? new Date();
   const glucoseEvaluation = classifyStage2Glucose({
     fbsMgDl: input.fbsMgDl,
@@ -158,6 +142,7 @@ export function determinePostLabOutcome(input: {
 
   const isConfirmedBpHigh = bpCategory === 'GRADE_1' || bpCategory === 'GRADE_2' || bpCategory === 'GRADE_3';
   const isBpPrehypertension = bpCategory === 'PREHYPERTENSION';
+  const base = { glucoseEvaluation, effectiveSbp, effectiveDbp, bpCategory };
 
   if (
     glucoseEvaluation.isHypoglycemia ||
@@ -165,13 +150,10 @@ export function determinePostLabOutcome(input: {
     (bpCategory === 'GRADE_3' && Boolean(input.hasEmergencySymptoms))
   ) {
     return {
-      glucoseEvaluation,
-      effectiveSbp,
-      effectiveDbp,
-      bpCategory,
-      nextCareStatus: 'SUSPECTED',
+      ...base,
+      nextCareStatus: 'SUSPECTED' as const,
       routeToMoQueue2: true,
-      urgencyTier: 1,
+      urgencyTier: 1 as UrgencyTier,
       slaDueAt: addHours(4, now),
       reason: glucoseEvaluation.isHypoglycemia
         ? 'Lab hypoglycemia alert (<70 mg/dL) requiring immediate MO review.'
@@ -187,13 +169,10 @@ export function determinePostLabOutcome(input: {
     bpCategory === 'GRADE_2'
   ) {
     return {
-      glucoseEvaluation,
-      effectiveSbp,
-      effectiveDbp,
-      bpCategory,
-      nextCareStatus: 'SUSPECTED',
+      ...base,
+      nextCareStatus: 'SUSPECTED' as const,
       routeToMoQueue2: true,
-      urgencyTier: 2,
+      urgencyTier: 2 as UrgencyTier,
       slaDueAt: addHours(48, now),
       reason: isConfirmedBpHigh && glucoseEvaluation.isDiabetes
         ? `Dual High Confirmed: BP ${effectiveSbp}/${effectiveDbp} + ${glucoseEvaluation.label}.`
@@ -203,13 +182,10 @@ export function determinePostLabOutcome(input: {
 
   if (glucoseEvaluation.isDiabetes) {
     return {
-      glucoseEvaluation,
-      effectiveSbp,
-      effectiveDbp,
-      bpCategory,
-      nextCareStatus: 'SUSPECTED',
+      ...base,
+      nextCareStatus: 'SUSPECTED' as const,
       routeToMoQueue2: true,
-      urgencyTier: 3,
+      urgencyTier: 3 as UrgencyTier,
       slaDueAt: addHours(5 * 24, now),
       reason: `Confirmed Diabetes Range (FBS ${input.fbsMgDl ?? '-'} / PPBS ${input.ppbsMgDl ?? '-'} / HbA1c ${input.hba1cPct ?? '-'}) with BP <140/90.`,
     };
@@ -217,13 +193,10 @@ export function determinePostLabOutcome(input: {
 
   if (bpCategory === 'GRADE_1') {
     return {
-      glucoseEvaluation,
-      effectiveSbp,
-      effectiveDbp,
-      bpCategory,
-      nextCareStatus: 'SUSPECTED',
+      ...base,
+      nextCareStatus: 'SUSPECTED' as const,
       routeToMoQueue2: true,
-      urgencyTier: 4,
+      urgencyTier: 4 as UrgencyTier,
       slaDueAt: addHours(7 * 24, now),
       reason: `Persistent Grade 1 BP (${effectiveSbp}/${effectiveDbp} mmHg) with non-diabetic glucose.`,
     };
@@ -231,24 +204,18 @@ export function determinePostLabOutcome(input: {
 
   if (glucoseEvaluation.isPrediabetes || isBpPrehypertension) {
     return {
-      glucoseEvaluation,
-      effectiveSbp,
-      effectiveDbp,
-      bpCategory,
-      nextCareStatus: 'PRE_DISEASE',
+      ...base,
+      nextCareStatus: 'PRE_DISEASE' as const,
       routeToMoQueue2: false,
-      urgencyTier: 5,
+      urgencyTier: 5 as UrgencyTier,
       slaDueAt: addHours(90 * 24, now),
       reason: `${glucoseEvaluation.label}${isBpPrehypertension ? ' + Prehypertension' : ''}: route to AAM lifestyle counselling.`,
     };
   }
 
   return {
-    glucoseEvaluation,
-    effectiveSbp,
-    effectiveDbp,
-    bpCategory,
-    nextCareStatus: 'NORMAL',
+    ...base,
+    nextCareStatus: 'NORMAL' as const,
     routeToMoQueue2: false,
     urgencyTier: null,
     slaDueAt: null,
@@ -256,87 +223,45 @@ export function determinePostLabOutcome(input: {
   };
 }
 
-export type ControlStatus = 'CONTROLLED' | 'UNCONTROLLED' | 'CRITICAL_ALERT';
-export type GlucoseTestType = 'FBS' | 'PPBS' | 'RBS';
-
 export function evaluateBpControl(
   sbp: number,
   dbp: number,
-  targetSbp: number = 140,
-  targetDbp: number = 90,
+  targetSbp = 140,
+  targetDbp = 90,
 ): ControlStatus {
   if (sbp >= 180 || dbp >= 110) return 'CRITICAL_ALERT';
   if (sbp < targetSbp && dbp < targetDbp) return 'CONTROLLED';
   return 'UNCONTROLLED';
 }
 
-export interface GlucoseControlEvaluation {
-  programStatus: ControlStatus;
-  clinicalTargetMet: boolean;
-  clinicalTargetRange: string;
-  programCutoffLabel: string;
-  alertType: 'NONE' | 'HYPOGLYCEMIA' | 'SEVERE_HYPERGLYCEMIA';
-}
-
-export function evaluateGlucoseControl(type: GlucoseTestType, value: number): GlucoseControlEvaluation {
-  const targetRange = type === 'FBS' ? '80-130 mg/dL' : type === 'PPBS' ? '<180 mg/dL' : '<180-200 mg/dL';
-  const cutoffLabel = type === 'FBS' ? '<126 mg/dL' : '<200 mg/dL';
-
-  if (value < 70) {
+export function evaluateGlucoseControl(type: GlucoseTestType, value: number) {
+  if (value < 70 || value >= 300) {
     return {
-      programStatus: 'CRITICAL_ALERT',
+      programStatus: 'CRITICAL_ALERT' as ControlStatus,
       clinicalTargetMet: false,
-      clinicalTargetRange: targetRange,
-      programCutoffLabel: cutoffLabel,
-      alertType: 'HYPOGLYCEMIA',
-    };
-  }
-
-  if (value >= 300) {
-    return {
-      programStatus: 'CRITICAL_ALERT',
-      clinicalTargetMet: false,
-      clinicalTargetRange: targetRange,
-      programCutoffLabel: cutoffLabel,
-      alertType: 'SEVERE_HYPERGLYCEMIA',
+      clinicalTargetRange: type === 'FBS' ? '80-130 mg/dL' : type === 'PPBS' ? '<180 mg/dL' : '<180-200 mg/dL',
+      programCutoffLabel: type === 'FBS' ? '<126 mg/dL' : '<200 mg/dL',
+      alertType: (value < 70 ? 'HYPOGLYCEMIA' : 'SEVERE_HYPERGLYCEMIA') as 'HYPOGLYCEMIA' | 'SEVERE_HYPERGLYCEMIA',
     };
   }
 
   if (type === 'FBS') {
     return {
-      programStatus: value < 126 ? 'CONTROLLED' : 'UNCONTROLLED',
+      programStatus: (value < 126 ? 'CONTROLLED' : 'UNCONTROLLED') as ControlStatus,
       clinicalTargetMet: value >= 80 && value <= 130,
       clinicalTargetRange: 'ICMR STW: 80-130 mg/dL',
       programCutoffLabel: 'IHCI/NP-NCD: <126 mg/dL',
-      alertType: 'NONE',
-    };
-  }
-
-  if (type === 'PPBS') {
-    return {
-      programStatus: value < 200 ? 'CONTROLLED' : 'UNCONTROLLED',
-      clinicalTargetMet: value < 180,
-      clinicalTargetRange: 'ICMR STW: <180 mg/dL',
-      programCutoffLabel: 'IHCI/NP-NCD: <200 mg/dL',
-      alertType: 'NONE',
+      alertType: 'NONE' as const,
     };
   }
 
   return {
-    programStatus: value < 200 ? 'CONTROLLED' : 'UNCONTROLLED',
+    programStatus: (value < 200 ? 'CONTROLLED' : 'UNCONTROLLED') as ControlStatus,
     clinicalTargetMet: value < 180,
-    clinicalTargetRange: 'ICMR STW: <180-200 mg/dL',
+    clinicalTargetRange: type === 'PPBS' ? 'ICMR STW: <180 mg/dL' : 'ICMR STW: <180-200 mg/dL',
     programCutoffLabel: 'IHCI/NP-NCD: <200 mg/dL',
-    alertType: 'NONE',
+    alertType: 'NONE' as const,
   };
-}
-
-export interface FollowupEvaluationResult {
-  bpControlStatus: ControlStatus;
-  glucoseControlStatus: ControlStatus | null;
-  glucoseDetails: GlucoseControlEvaluation | null;
-  escalatedToMo: boolean;
-  escalationReasons: string[];
 }
 
 export function evaluateFollowupVisit(input: {
@@ -348,7 +273,7 @@ export function evaluateFollowupVisit(input: {
   glucoseValueMgDl?: number | null;
   sideEffectsReported: boolean;
   hasRedFlagSymptoms: boolean;
-}): FollowupEvaluationResult {
+}) {
   const targetSbp = input.targetSbp ?? 140;
   const targetDbp = input.targetDbp ?? 90;
   const bpControlStatus = evaluateBpControl(input.sbp, input.dbp, targetSbp, targetDbp);
@@ -356,7 +281,7 @@ export function evaluateFollowupVisit(input: {
   const glucoseDetails = input.glucoseType && input.glucoseValueMgDl != null
     ? evaluateGlucoseControl(input.glucoseType, input.glucoseValueMgDl)
     : null;
-  const glucoseControlStatus = glucoseDetails ? glucoseDetails.programStatus : null;
+  const glucoseControlStatus = glucoseDetails?.programStatus ?? null;
 
   const reasons: string[] = [];
   if (bpControlStatus === 'CRITICAL_ALERT') {
@@ -387,33 +312,19 @@ export function evaluateFollowupVisit(input: {
   };
 }
 
-export interface LabSurveillanceRow {
-  testedAt: Date | string;
-  serumCreatinineMgDl: string | number | null;
-  egfr: string | number | null;
-  urineAlbuminPositive: boolean | null;
-  lipidProfileDone: boolean;
-  ecgDone: boolean;
-  eyeExamDone: boolean;
-  footExamDone: boolean;
-}
-
-export interface AnnualSurveillanceStatus {
-  kidneyDue: boolean;
-  eyesDue: boolean;
-  heartDue: boolean;
-  footDue: boolean;
-  anyDue: boolean;
-  lastKidneyDate: string | null;
-  lastEyesDate: string | null;
-  lastHeartDate: string | null;
-  lastFootDate: string | null;
-}
-
 export function evaluateAnnualSurveillance(
-  labs: LabSurveillanceRow[],
-  referenceDate: Date = new Date(),
-): AnnualSurveillanceStatus {
+  labs: {
+    testedAt: Date | string;
+    serumCreatinineMgDl: string | number | null;
+    egfr: string | number | null;
+    urineAlbuminPositive: boolean | null;
+    lipidProfileDone: boolean;
+    ecgDone: boolean;
+    eyeExamDone: boolean;
+    footExamDone: boolean;
+  }[],
+  referenceDate = new Date(),
+) {
   const cutoffMs = referenceDate.getTime() - 365 * 24 * 3600 * 1000;
 
   let lastKidney: Date | null = null;
@@ -450,14 +361,14 @@ export function evaluateAnnualSurveillance(
     heartDue,
     footDue,
     anyDue: kidneyDue || eyesDue || heartDue || footDue,
-    lastKidneyDate: lastKidney ? lastKidney.toISOString() : null,
-    lastEyesDate: lastEyes ? lastEyes.toISOString() : null,
-    lastHeartDate: lastHeart ? lastHeart.toISOString() : null,
-    lastFootDate: lastFoot ? lastFoot.toISOString() : null,
+    lastKidneyDate: lastKidney?.toISOString() ?? null,
+    lastEyesDate: lastEyes?.toISOString() ?? null,
+    lastHeartDate: lastHeart?.toISOString() ?? null,
+    lastFootDate: lastFoot?.toISOString() ?? null,
   };
 }
 
-export interface ProtocolPreset {
+export const IHCI_NPNCD_PROTOCOLS: {
   id: string;
   title: string;
   condition: 'HTN' | 'DM' | 'DUAL';
@@ -467,9 +378,7 @@ export interface ProtocolPreset {
   diagnosisHtn: boolean;
   diagnosisDm: boolean;
   medications: MedicationItem[];
-}
-
-export const IHCI_NPNCD_PROTOCOLS: ProtocolPreset[] = [
+}[] = [
   {
     id: 'htn_step1',
     title: 'IHCI Step 1: Hypertension',
@@ -596,5 +505,3 @@ export const DROPOUT_REASONS = [
     severity: 'close',
   },
 ] as const;
-
-export type DropoutReasonCode = (typeof DROPOUT_REASONS)[number]['code'];
