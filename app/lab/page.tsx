@@ -44,8 +44,9 @@ export default function LabPage() {
   const [organ, setOrgan] = useState<OrganItem[]>([]);
   const [recent, setRecent] = useState<RecentLab[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
-  const [sel, setSel] = useState<{
+  const [activeLab, setActiveLab] = useState<{
     patient: { id: string; fullName: string; age: number; sex: string };
     referralId?: string | null;
     mode: 'glucose' | 'organ';
@@ -53,50 +54,59 @@ export default function LabPage() {
 
   function loadLabs() {
     setLoading(true);
+    setError('');
     fetch('/api/labs')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load labs');
+        return r.json();
+      })
       .then((d) => {
         setPending(d.pendingStage2 ?? []);
         setOrgan(d.organWorkupPending ?? []);
         setRecent(d.recentLabs ?? []);
       })
+      .catch(() => setError('Could not load lab worklists'))
       .finally(() => setLoading(false));
   }
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/labs')
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch('/api/labs', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load labs');
+        return r.json();
+      })
       .then((d) => {
-        if (!active) return;
         setPending(d.pendingStage2 ?? []);
         setOrgan(d.organWorkupPending ?? []);
         setRecent(d.recentLabs ?? []);
       })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load lab worklists');
+      })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-5">
         <h1 className="text-xl font-bold">PHC Lab Desk</h1>
 
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
         {msg && <div className="p-3 bg-green-50 border border-green-300 text-green-900 text-sm rounded">{msg}</div>}
 
         <div className="flex flex-wrap gap-2 text-sm">
-          <button type="button" onClick={() => setTab('stage2')} className={`px-3 py-1.5 rounded border ${tab === 'stage2' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
+          <button type="button" aria-pressed={tab === 'stage2'} onClick={() => setTab('stage2')} className={`px-3 py-1.5 rounded border ${tab === 'stage2' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
             Stage-2 Pending ({pending.length})
           </button>
-          <button type="button" onClick={() => setTab('organ')} className={`px-3 py-1.5 rounded border ${tab === 'organ' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
+          <button type="button" aria-pressed={tab === 'organ'} onClick={() => setTab('organ')} className={`px-3 py-1.5 rounded border ${tab === 'organ' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
             Organ Workup ({organ.length})
           </button>
-          <button type="button" onClick={() => setTab('recent')} className={`px-3 py-1.5 rounded border ${tab === 'recent' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
+          <button type="button" aria-pressed={tab === 'recent'} onClick={() => setTab('recent')} className={`px-3 py-1.5 rounded border ${tab === 'recent' ? 'bg-blue-600 text-white border-blue-600' : 'bg-white'}`}>
             Recent Labs ({recent.length})
           </button>
         </div>
@@ -130,7 +140,7 @@ export default function LabPage() {
                         </a>
                         <button
                           type="button"
-                          onClick={() => setSel({
+                          onClick={() => setActiveLab({
                             patient: { id: p.patientId, fullName: p.fullName, age: p.age, sex: p.sex },
                             referralId: p.openReferral?.id ?? null,
                             mode: 'glucose',
@@ -187,7 +197,7 @@ export default function LabPage() {
                           </a>
                           <button
                             type="button"
-                            onClick={() => setSel({
+                            onClick={() => setActiveLab({
                               patient: { id: o.patientId, fullName: o.fullName, age: o.age, sex: o.sex },
                               mode: 'organ',
                             })}
@@ -249,19 +259,19 @@ export default function LabPage() {
         )}
       </main>
 
-      {sel && (
+      {activeLab && (
         <LabModal
-          patient={sel.patient}
-          referralId={sel.referralId}
-          mode={sel.mode}
-          onClose={() => setSel(null)}
+          patient={activeLab.patient}
+          referralId={activeLab.referralId}
+          mode={activeLab.mode}
+          onClose={() => setActiveLab(null)}
           onSaved={(res) => {
-            setSel(null);
+            setActiveLab(null);
             setMsg(res.routingOutcome?.reason || res.glucoseClassification?.label || 'Lab saved');
             loadLabs();
           }}
         />
       )}
-    </div>
+    </>
   );
 }

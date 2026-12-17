@@ -30,6 +30,7 @@ export default function AamStage2GlucosePage() {
   const [pending, setPending] = useState<PendingStage2Row[]>([]);
   const [tier5, setTier5] = useState<PreventiveRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
   const [selected, setSelected] = useState<{
     patient: { id: string; fullName: string; age: number; sex: string };
@@ -38,38 +39,47 @@ export default function AamStage2GlucosePage() {
 
   function loadData() {
     setLoading(true);
+    setError('');
     fetch('/api/labs')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load labs');
+        return r.json();
+      })
       .then((d) => {
         setPending(d.pendingStage2 ?? []);
         setTier5(d.preventiveTier5 ?? []);
       })
+      .catch(() => setError('Could not load Stage-2 list'))
       .finally(() => setLoading(false));
   }
 
   useEffect(() => {
-    let active = true;
-    fetch('/api/labs')
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch('/api/labs', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load labs');
+        return r.json();
+      })
       .then((d) => {
-        if (!active) return;
         setPending(d.pendingStage2 ?? []);
         setTier5(d.preventiveTier5 ?? []);
       })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load Stage-2 list');
+      })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, []);
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-6xl mx-auto p-6 space-y-6">
         <h1 className="text-xl font-bold">Stage-2 Morning FBS/PPBS &amp; Tier 5 Preventive</h1>
 
+        {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
         {msg && <div className="p-3 bg-green-50 border border-green-300 text-green-900 text-sm rounded">{msg}</div>}
 
         <section className="space-y-2">
@@ -188,6 +198,6 @@ export default function AamStage2GlucosePage() {
           }}
         />
       )}
-    </div>
+    </>
   );
 }

@@ -33,29 +33,46 @@ interface PatientMeData {
 
 export default function PatientPage() {
   const [data, setData] = useState<PatientMeData | null>(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('/api/patient/me')
-      .then((r) => r.json())
-      .then((d: PatientMeData) => {
-        setData(d);
+    const controller = new AbortController();
+    fetch('/api/patient/me', { signal: controller.signal })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed to load card');
+        return r.json();
       })
-      .catch(() => {});
+      .then((d: PatientMeData) => setData(d))
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setError('Could not load health card');
+      });
+    return () => controller.abort();
   }, []);
+
+  if (error) {
+    return (
+      <>
+        <Navbar />
+        <main className="max-w-4xl mx-auto p-6">
+          <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>
+        </main>
+      </>
+    );
+  }
 
   if (!data) {
     return (
-      <div>
+      <>
         <Navbar />
-        <div className="p-6 text-sm">Loading health card...</div>
-      </div>
+        <main className="p-6 text-sm">Loading health card...</main>
+      </>
     );
   }
 
   const pt = data.patient;
 
   return (
-    <div>
+    <>
       <Navbar />
       <main className="max-w-4xl mx-auto p-6 space-y-5 text-sm">
         <div>
@@ -133,7 +150,7 @@ export default function PatientPage() {
         </div>
 
         <div className="bg-white border p-4 rounded space-y-1 text-xs">
-          <div className="font-bold text-sm mb-1">Care Contacts</div>
+          <h2 className="font-bold text-sm mb-1">Care Contacts</h2>
           {data.contacts.assignedAsha && (
             <div className="flex flex-wrap items-center gap-2">
               <span>ASHA: {data.contacts.assignedAsha.fullName} ({data.contacts.assignedAsha.phoneNo})</span>
@@ -157,6 +174,6 @@ export default function PatientPage() {
           </div>
         </div>
       </main>
-    </div>
+    </>
   );
 }
