@@ -9,6 +9,7 @@ interface Q1Row {
   cbacId: string;
   patientId: string;
   fullName: string;
+  phoneNo: string;
   ageAtAssessment: number;
   sex: string;
   villageName: string;
@@ -55,7 +56,10 @@ export default function AamQueue1Page(){
               {queue.map((r) => (
                 <tr key={r.cbacId} className="border-b last:border-0">
                   <td className="p-3 font-bold">{r.queuePosition}</td>
-                  <td className="p-3 font-medium">{r.fullName}</td>
+                  <td className="p-3 font-medium">
+                    {r.fullName}
+                    <div className="text-xs text-slate-500">{r.phoneNo}</div>
+                  </td>
                   <td className="p-3">{r.ageAtAssessment} / {r.sex}</td>
                   <td className="p-3">{r.villageName}</td>
                   <td className="p-3">
@@ -68,13 +72,18 @@ export default function AamQueue1Page(){
                       </span>
                     ) : 'No'}
                   </td>
-                  <td className="p-3">
-                    <Link
-                      href={`/aam/screen/${r.patientId}?cbacId=${r.cbacId}`}
-                      className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
-                    >
-                      Screen
-                    </Link>
+                  <td className="p-3 whitespace-nowrap">
+                    <div className="flex gap-1.5">
+                      <a href={`tel:${r.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                        Call
+                      </a>
+                      <Link
+                        href={`/aam/screen/${r.patientId}?cbacId=${r.cbacId}`}
+                        className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
+                      >
+                        Screen
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

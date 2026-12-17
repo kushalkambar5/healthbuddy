@@ -31,6 +31,7 @@ interface AnnualDueItem {
   patientId: string;
   fullName: string;
   age: number;
+  phoneNo: string;
   villageName: string;
   kidneyDue: boolean;
   eyesDue: boolean;
@@ -176,13 +177,18 @@ export default function AamFollowupsPage(){
                     </div>
                     <div className="text-xs text-slate-500 mt-1">Reminder: {p.localizedReminder}</div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setVisitPtId(visitPtId === p.patientId ? null : p.patientId)}
-                    className="bg-blue-600 text-white px-3 py-1 rounded h-fit text-xs"
-                  >
-                    {visitPtId === p.patientId ? 'Close' : 'Record Checkup'}
-                  </button>
+                  <div className="flex gap-1.5 h-fit">
+                    <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                      Call
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setVisitPtId(visitPtId === p.patientId ? null : p.patientId)}
+                      className="bg-blue-600 text-white px-3 py-1 rounded h-fit text-xs"
+                    >
+                      {visitPtId === p.patientId ? 'Close' : 'Record Checkup'}
+                    </button>
+                  </div>
                 </div>
 
                 {visitPtId === p.patientId && (
@@ -245,11 +251,16 @@ export default function AamFollowupsPage(){
               <div key={t.taskId} className="bg-white border p-4 rounded text-sm space-y-2">
                 <div className="flex justify-between">
                   <div>
-                    <span className="font-bold">{t.fullName}</span> ({t.age}y) · {t.villageName} · {t.daysOverdue} days overdue
+                    <span className="font-bold">{t.fullName}</span> ({t.age}y) · {t.villageName} · {t.phoneNo} · {t.daysOverdue} days overdue
                   </div>
-                  <button type="button" onClick={() => setTaskOpenId(taskOpenId === t.taskId ? null : t.taskId)} className="border px-2.5 py-1 rounded text-xs">
-                    Resolve
-                  </button>
+                  <div className="flex gap-1.5">
+                    <a href={`tel:${t.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                      Call
+                    </a>
+                    <button type="button" onClick={() => setTaskOpenId(taskOpenId === t.taskId ? null : t.taskId)} className="border px-2.5 py-1 rounded text-xs">
+                      Resolve
+                    </button>
+                  </div>
                 </div>
                 {taskOpenId === t.taskId && (
                   <div className="border-t pt-2 space-y-2">
@@ -281,22 +292,31 @@ export default function AamFollowupsPage(){
                   <th className="p-3">Eyes</th>
                   <th className="p-3">Heart</th>
                   <th className="p-3">Foot</th>
+                  <th className="p-3">Call</th>
                 </tr>
               </thead>
               <tbody>
                 {annualDue.map((a) => (
                   <tr key={a.patientId} className="border-b last:border-0">
-                    <td className="p-3 font-medium">{a.fullName} ({a.age}y)</td>
+                    <td className="p-3 font-medium">
+                      {a.fullName} ({a.age}y)
+                      <div className="text-xs text-slate-500">{a.phoneNo}</div>
+                    </td>
                     <td className="p-3">{a.villageName}</td>
                     <td className="p-3">{a.kidneyDue ? 'Due' : 'OK'}</td>
                     <td className="p-3">{a.eyesDue ? 'Due' : 'OK'}</td>
                     <td className="p-3">{a.heartDue ? 'Due' : 'OK'}</td>
                     <td className="p-3">{a.footDue ? 'Due' : 'OK'}</td>
+                    <td className="p-3">
+                      <a href={`tel:${a.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                        Call
+                      </a>
+                    </td>
                   </tr>
                 ))}
                 {annualDue.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="p-4 text-slate-500">None due</td>
+                    <td colSpan={7} className="p-4 text-slate-500">None due</td>
                   </tr>
                 )}
               </tbody>

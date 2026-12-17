@@ -88,17 +88,22 @@ export default function AamStage2GlucosePage(){
                     <td className="p-3">
                       {p.openReferral ? `${p.openReferral.referralCode} (T${p.openReferral.urgencyTier})` : '-'}
                     </td>
-                    <td className="p-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelected({
-                          patient: {id: p.patientId,fullName: p.fullName,age: p.age,sex: p.sex},
-                          referralId: p.openReferral?.id ?? null,
-                        })}
-                        className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
-                      >
-                        Enter Labs
-                      </button>
+                    <td className="p-3 whitespace-nowrap">
+                      <div className="flex gap-1.5">
+                        <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                          Call
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSelected({
+                            patient: {id: p.patientId,fullName: p.fullName,age: p.age,sex: p.sex},
+                            referralId: p.openReferral?.id ?? null,
+                          })}
+                          className="bg-blue-600 text-white px-3 py-1 rounded text-xs"
+                        >
+                          Enter Labs
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -124,22 +129,31 @@ export default function AamStage2GlucosePage(){
                   <th className="p-3">Village</th>
                   <th className="p-3">Screening</th>
                   <th className="p-3">Lab Note</th>
+                  <th className="p-3">Call</th>
                 </tr>
               </thead>
               <tbody>
                 {tier5.map((p) => (
                   <tr key={p.patientId} className="border-b last:border-0">
-                    <td className="p-3 font-medium">{p.fullName} ({p.age}y)</td>
+                    <td className="p-3 font-medium">
+                      {p.fullName} ({p.age}y)
+                      <div className="text-xs text-slate-500">{p.phoneNo}</div>
+                    </td>
                     <td className="p-3">{p.villageName}</td>
                     <td className="p-3">
                       {p.latestScreening ? `${p.latestScreening.finalSbp}/${p.latestScreening.finalDbp} · RBS ${p.latestScreening.rbsMgDl}` : '-'}
                     </td>
                     <td className="p-3">{p.latestLab?.glucoseClassification?.label ?? 'Prehypertension counselling'}</td>
+                    <td className="p-3">
+                      <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2.5 py-1 rounded text-xs">
+                        Call
+                      </a>
+                    </td>
                   </tr>
                 ))}
                 {tier5.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="p-4 text-slate-500">None</td>
+                    <td colSpan={5} className="p-4 text-slate-500">None</td>
                   </tr>
                 )}
               </tbody>
