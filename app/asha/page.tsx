@@ -16,7 +16,6 @@ interface AshaSummary {
   stats: VillageStat[];
   facilityName: string;
   q1Count: number;
-  taskCount: number;
 }
 
 export default function AshaPage() {
@@ -24,7 +23,6 @@ export default function AshaPage() {
     stats: [],
     facilityName: '',
     q1Count: 0,
-    taskCount: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,16 +38,12 @@ export default function AshaPage() {
         if (!r.ok) throw new Error('Failed to load screening queue');
         return r.json();
       }),
-      fetch('/api/dropout-tasks?status=OPEN', { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : { tasks: [] }))
-        .catch(() => ({ tasks: [] })),
     ])
-      .then(([meta, q1, tasks]) => {
+      .then(([meta, q1]) => {
         setSummary({
           stats: meta.villageStats ?? [],
           facilityName: meta.facility?.name ?? '',
           q1Count: q1.total ?? 0,
-          taskCount: (tasks.tasks ?? []).length,
         });
       })
       .catch((err) => {
@@ -79,7 +73,7 @@ export default function AshaPage() {
 
         {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="bg-white border p-4 rounded">
             <div className="text-xs text-slate-500">Registered Adults</div>
             <div className="text-2xl font-bold mt-1">{totalReg}</div>
@@ -88,18 +82,11 @@ export default function AshaPage() {
             <div className="text-xs text-slate-500">Queue 1 Waiting</div>
             <div className="text-2xl font-bold mt-1">{summary.q1Count}</div>
           </div>
-          <div className="bg-white border p-4 rounded">
-            <div className="text-xs text-slate-500">Open Followup Tasks</div>
-            <div className="text-2xl font-bold mt-1">{loading ? '...' : summary.taskCount}</div>
-          </div>
         </div>
 
         <div className="flex flex-wrap gap-3 text-sm">
           <Link href="/asha/register" className="bg-blue-600 text-white px-4 py-2 rounded">
             Register Patient + CBAC
-          </Link>
-          <Link href="/asha/tasks" className="border bg-white px-4 py-2 rounded">
-            Open Tasks ({summary.taskCount})
           </Link>
           <Link href="/asha/households" className="border bg-white px-4 py-2 rounded">
             Households ({totalActive} Active Care)

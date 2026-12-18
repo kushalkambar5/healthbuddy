@@ -16,7 +16,6 @@ const NAV_BY_ROLE: Record<string, { href: string; label: string }[]> = {
     { href: '/asha', label: 'Home' },
     { href: '/asha/register', label: 'Register' },
     { href: '/asha/households', label: 'Households' },
-    { href: '/asha/tasks', label: 'Tasks' },
   ],
   ANM: AAM_LINKS,
   MPW: AAM_LINKS,

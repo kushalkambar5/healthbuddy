@@ -23,6 +23,68 @@ function buildPatientQuery(q: string, st: string) {
   return `/api/patients?${params.toString()}`;
 }
 
+function PatientTable({
+  rows,
+  loading,
+  emptyText,
+}: {
+  rows: PatientRow[];
+  loading: boolean;
+  emptyText: string;
+}) {
+  return (
+    <div className="bg-white border rounded overflow-x-auto">
+      <table className="w-full text-sm text-left">
+        <thead className="bg-slate-50 border-b">
+          <tr>
+            <th className="p-3">Name</th>
+            <th className="p-3">Age / Sex</th>
+            <th className="p-3">Phone</th>
+            <th className="p-3">Village</th>
+            <th className="p-3">Status</th>
+            <th className="p-3">CBAC</th>
+            <th className="p-3">Last Screening</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id} className="border-b last:border-0">
+              <td className="p-3 font-medium">
+                {p.fullName}
+                {p.householdCode && <div className="text-xs text-slate-500">{p.householdCode}</div>}
+              </td>
+              <td className="p-3">{p.age} / {p.sex}</td>
+              <td className="p-3 whitespace-nowrap">
+                {p.phoneNo}{' '}
+                <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2 py-0.5 rounded text-xs ml-1">
+                  Call
+                </a>
+              </td>
+              <td className="p-3">{p.villageName}</td>
+              <td className="p-3">{p.careStatus}</td>
+              <td className="p-3">
+                {p.latestCbac ? `${p.latestCbac.cbacScore}/10` : '-'}
+              </td>
+              <td className="p-3">
+                {p.latestScreening
+                  ? `${p.latestScreening.finalSbp}/${p.latestScreening.finalDbp} · RBS ${p.latestScreening.rbsMgDl}`
+                  : '-'}
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={7} className="p-4 text-slate-500">
+                {loading ? 'Loading...' : emptyText}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function AshaHouseholdsPage() {
   const [rows, setRows] = useState<PatientRow[]>([]);
   const [search, setSearch] = useState('');
@@ -60,10 +122,13 @@ export default function AshaHouseholdsPage() {
     return () => controller.abort();
   }, []);
 
+  const otherRows = rows.filter((p) => p.careStatus !== 'NORMAL');
+  const normalRows = rows.filter((p) => p.careStatus === 'NORMAL');
+
   return (
     <>
       <Navbar />
-      <main className="max-w-6xl mx-auto p-6 space-y-4">
+      <main className="max-w-6xl mx-auto p-6 space-y-6">
         <h1 className="text-xl font-bold">Households &amp; Registered Adults</h1>
 
         {error && <div role="alert" className="p-3 bg-red-50 border border-red-300 text-red-700 text-sm rounded">{error}</div>}
@@ -103,55 +168,19 @@ export default function AshaHouseholdsPage() {
           </button>
         </form>
 
-        <div className="bg-white border rounded overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 border-b">
-              <tr>
-                <th className="p-3">Name</th>
-                <th className="p-3">Age / Sex</th>
-                <th className="p-3">Phone</th>
-                <th className="p-3">Village</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">CBAC</th>
-                <th className="p-3">Last Screening</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={p.id} className="border-b last:border-0">
-                  <td className="p-3 font-medium">
-                    {p.fullName}
-                    {p.householdCode && <div className="text-xs text-slate-500">{p.householdCode}</div>}
-                  </td>
-                  <td className="p-3">{p.age} / {p.sex}</td>
-                  <td className="p-3 whitespace-nowrap">
-                    {p.phoneNo}{' '}
-                    <a href={`tel:${p.phoneNo}`} className="border border-green-600 text-green-700 px-2 py-0.5 rounded text-xs ml-1">
-                      Call
-                    </a>
-                  </td>
-                  <td className="p-3">{p.villageName}</td>
-                  <td className="p-3">{p.careStatus}</td>
-                  <td className="p-3">
-                    {p.latestCbac ? `${p.latestCbac.cbacScore}/10` : '-'}
-                  </td>
-                  <td className="p-3">
-                    {p.latestScreening
-                      ? `${p.latestScreening.finalSbp}/${p.latestScreening.finalDbp} · RBS ${p.latestScreening.rbsMgDl}`
-                      : '-'}
-                  </td>
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="p-4 text-slate-500">
-                    {loading ? 'Loading...' : 'No records found'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        {status !== 'NORMAL' && (
+          <section className="space-y-2">
+            <h2 className="font-bold text-base">Registered Adults ({otherRows.length})</h2>
+            <PatientTable rows={otherRows} loading={loading} emptyText="No records found" />
+          </section>
+        )}
+
+        {(status === 'ALL' || status === 'NORMAL') && (
+          <section className="space-y-2">
+            <h2 className="font-bold text-base">Normal — Cleared in Q1 / Stage-2 ({normalRows.length})</h2>
+            <PatientTable rows={normalRows} loading={loading} emptyText="No normal patients" />
+          </section>
+        )}
       </main>
     </>
   );
