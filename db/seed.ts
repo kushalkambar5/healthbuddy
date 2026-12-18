@@ -190,7 +190,13 @@ async function seed() {
     };
   };
 
-  const [cbacRedFlag] = await db
+  const [
+    cbacRedFlag, , , , , ,
+    cbacNormal, cbacPreHtn, cbacStage2Pending, cbacStage2Overdue,
+    cbacQ2Tier1, cbacQ2Tier2Dual, cbacQ2Tier3Dm, cbacQ2Tier4Htn,
+    cbacActiveControlled, cbacSharedPhoneSpouse, cbacActiveEscalated,
+    cbacDropout31_60, cbacDropout61_90, cbacDefaulter90Plus,
+  ] = await db
     .insert(cbacAssessments)
     .values([
       cbac(pQueueRedFlag, ashaLakshmi, 56, [2, 1, 0, 0, 1, 0], '88.0', -2, false, { partBRedFlag: true, partBSymptomsNotes: 'Complains of exertional chest tightness & breathlessness' }),
@@ -203,21 +209,36 @@ async function seed() {
       cbac(pPreHtn, ashaLakshmi, 47, [1, 0, 0, 1, 1, 2], '85.0', -12, true),
       cbac(pStage2Pending, ashaLakshmi, 57, [2, 1, 1, 1, 1, 0], '96.0', -4, true),
       cbac(pStage2Overdue, ashaLakshmi, 59, [2, 0, 0, 2, 1, 2], '92.0', -15, true),
+      cbac(pQ2Tier1, mpwRamesh, 68, [2, 2, 1, 1, 1, 2], '96.0', -3, true),
+      cbac(pQ2Tier2Dual, ashaLakshmi, 60, [2, 0, 0, 2, 1, 2], '92.0', -5, true),
+      cbac(pQ2Tier3Dm, mpwRamesh, 55, [2, 1, 0, 1, 1, 2], '98.0', -7, true),
+      cbac(pQ2Tier4Htn, ashaLakshmi, 51, [2, 0, 0, 1, 1, 2], '86.0', -6, true),
+      cbac(pActiveControlled, ashaLakshmi, 61, [2, 1, 1, 1, 1, 2], '98.0', -105, true),
+      cbac(pSharedPhoneSpouse, ashaLakshmi, 56, [2, 0, 0, 1, 1, 2], '88.0', -70, true),
+      cbac(pActiveEscalated, ashaLakshmi, 65, [2, 2, 1, 2, 1, 0], '102.0', -55, true),
+      cbac(pDropout31_60, ashaLakshmi, 58, [2, 0, 0, 1, 1, 2], '87.0', -85, true),
+      cbac(pDropout61_90, ashaLakshmi, 66, [2, 1, 0, 1, 1, 2], '97.0', -115, true),
+      cbac(pDefaulter90Plus, mpwRamesh, 69, [2, 2, 1, 2, 1, 0], '101.0', -150, true),
     ])
     .returning();
 
   const [, scrPreHtn, scrStage2Pending, scrStage2Overdue, scrQ2Tier1, scrQ2Tier2Dual, scrQ2Tier3Dm, scrQ2Tier4Htn] = await db
     .insert(initialScreenings)
     .values([
-      { patientId: pNormal.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 114, dbp1: 74, pulseBpm: 72, rbsMgDl: 102, screenedAt: utcDay(-9) },
-      { patientId: pPreHtn.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 132, dbp1: 84, pulseBpm: 76, rbsMgDl: 112, screenedAt: utcDay(-11) },
-      { patientId: pStage2Pending.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 126, dbp1: 80, pulseBpm: 78, rbsMgDl: 174, notes: 'Instructed for 8-12 hr overnight fast for next-morning FBS & 2-hr PPBS', screenedAt: utcDay(-2) },
-      { patientId: pStage2Overdue.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 130, dbp1: 82, pulseBpm: 80, rbsMgDl: 186, notes: 'Advised 8-12 hr overnight fast for morning FBS/PPBS at AAM', screenedAt: utcDay(-12) },
-      { patientId: pQ2Tier1.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 192, dbp1: 116, sbp2: 186, dbp2: 114, pulseBpm: 96, rbsMgDl: 138, hasEmergencySymptoms: true, notes: 'Severe headache & blurred vision; emergency referral to PHC MO', screenedAt: utcDay(-1) },
-      { patientId: pQ2Tier2Dual.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 158, dbp1: 98, sbp2: 154, dbp2: 96, pulseBpm: 84, rbsMgDl: 212, screenedAt: utcDay(-3) },
-      { patientId: pQ2Tier3Dm.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 124, dbp1: 78, pulseBpm: 74, rbsMgDl: 195, screenedAt: utcDay(-5) },
-      { patientId: pQ2Tier4Htn.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 150, dbp1: 96, sbp2: 146, dbp2: 94, pulseBpm: 79, rbsMgDl: 108, screenedAt: utcDay(-4) },
-      { patientId: pActiveControlled.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 156, dbp1: 98, sbp2: 152, dbp2: 94, pulseBpm: 82, rbsMgDl: 218, screenedAt: utcDay(-100) },
+      { patientId: pNormal.id, cbacAssessmentId: cbacNormal.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 114, dbp1: 74, pulseBpm: 72, rbsMgDl: 102, screenedAt: utcDay(-9) },
+      { patientId: pPreHtn.id, cbacAssessmentId: cbacPreHtn.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 132, dbp1: 84, pulseBpm: 76, rbsMgDl: 112, screenedAt: utcDay(-11) },
+      { patientId: pStage2Pending.id, cbacAssessmentId: cbacStage2Pending.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 126, dbp1: 80, pulseBpm: 78, rbsMgDl: 174, notes: 'Instructed for 8-12 hr overnight fast for next-morning FBS & 2-hr PPBS', screenedAt: utcDay(-2) },
+      { patientId: pStage2Overdue.id, cbacAssessmentId: cbacStage2Overdue.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 130, dbp1: 82, pulseBpm: 80, rbsMgDl: 186, notes: 'Advised 8-12 hr overnight fast for morning FBS/PPBS at AAM', screenedAt: utcDay(-12) },
+      { patientId: pQ2Tier1.id, cbacAssessmentId: cbacQ2Tier1.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 192, dbp1: 116, sbp2: 186, dbp2: 114, pulseBpm: 96, rbsMgDl: 138, hasEmergencySymptoms: true, notes: 'Severe headache & blurred vision; emergency referral to PHC MO', screenedAt: utcDay(-1) },
+      { patientId: pQ2Tier2Dual.id, cbacAssessmentId: cbacQ2Tier2Dual.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 158, dbp1: 98, sbp2: 154, dbp2: 96, pulseBpm: 84, rbsMgDl: 212, screenedAt: utcDay(-3) },
+      { patientId: pQ2Tier3Dm.id, cbacAssessmentId: cbacQ2Tier3Dm.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 124, dbp1: 78, pulseBpm: 74, rbsMgDl: 195, screenedAt: utcDay(-5) },
+      { patientId: pQ2Tier4Htn.id, cbacAssessmentId: cbacQ2Tier4Htn.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 150, dbp1: 96, sbp2: 146, dbp2: 94, pulseBpm: 79, rbsMgDl: 108, screenedAt: utcDay(-4) },
+      { patientId: pActiveControlled.id, cbacAssessmentId: cbacActiveControlled.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 156, dbp1: 98, sbp2: 152, dbp2: 94, pulseBpm: 82, rbsMgDl: 218, screenedAt: utcDay(-100) },
+      { patientId: pSharedPhoneSpouse.id, cbacAssessmentId: cbacSharedPhoneSpouse.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 152, dbp1: 96, sbp2: 148, dbp2: 94, pulseBpm: 78, rbsMgDl: 110, screenedAt: utcDay(-65) },
+      { patientId: pActiveEscalated.id, cbacAssessmentId: cbacActiveEscalated.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 162, dbp1: 100, sbp2: 158, dbp2: 98, pulseBpm: 84, rbsMgDl: 224, screenedAt: utcDay(-50) },
+      { patientId: pDropout31_60.id, cbacAssessmentId: cbacDropout31_60.id, screenedBy: anmSavita.id, facilityId: aamMutaga.id, sbp1: 150, dbp1: 94, sbp2: 146, dbp2: 92, pulseBpm: 76, rbsMgDl: 106, screenedAt: utcDay(-80) },
+      { patientId: pDropout61_90.id, cbacAssessmentId: cbacDropout61_90.id, screenedBy: choSneha.id, facilityId: aamMutaga.id, sbp1: 128, dbp1: 82, pulseBpm: 74, rbsMgDl: 204, screenedAt: utcDay(-110) },
+      { patientId: pDefaulter90Plus.id, cbacAssessmentId: cbacDefaulter90Plus.id, screenedBy: mpwRamesh.id, facilityId: aamSambra.id, sbp1: 164, dbp1: 102, sbp2: 160, dbp2: 98, pulseBpm: 86, rbsMgDl: 232, screenedAt: utcDay(-145) },
     ])
     .returning();
 
